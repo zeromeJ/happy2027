@@ -316,7 +316,7 @@
 .countdown-studio { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; overflow: hidden; background: #292e2b; color: #f6f3ec; }
 .countdown-studio::before, .countdown-studio::after { content: ''; position: absolute; width: 72vw; aspect-ratio: 1; border: 1px solid rgba(216,226,200,.11); border-radius: 50%; animation: studio-orbit 32s linear infinite; pointer-events: none; }
 .countdown-studio::after { width: 54vw; animation-direction: reverse; border-style: dashed; }
-.studio-close { position: absolute; z-index: 2; top: 26px; right: 32px; width: 44px; height: 44px; border: 1px solid #73796f; border-radius: 50%; background: transparent; color: #f6f3ec; font-size: 30px; cursor: pointer; }
+.studio-close { position: absolute; z-index: 2; top: 26px; right: 32px; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 0; background: transparent; color: #f6f3ec; font-size: 30px; cursor: pointer; }
 .studio-content { position: relative; z-index: 1; width: min(840px, 90vw); max-height: calc(100dvh - 58px); overflow-y: auto; text-align: center; padding: 0 10px 58px; scrollbar-width: thin; scrollbar-color: #687066 transparent; }
 .studio-kicker { display: inline-flex; align-items: center; gap: 9px; color: #dce5c6; font: 10px var(--mono); letter-spacing: 1.8px; }
 .studio-kicker i, .studio-record-controls i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #df817b; box-shadow: 0 0 15px #df817b; animation: blink 1s infinite; }
@@ -485,7 +485,7 @@
 .studio-record-controls button { min-height: 40px; }
 .studio-record-controls small { font-size: 9px; }
 .studio-record-controls button { box-shadow: 0 5px 20px rgba(0, 0, 0, .16); }
-.studio-close { z-index: 3; background: rgba(31, 35, 32, .25); backdrop-filter: blur(8px); }
+.studio-close { z-index: 3; background: transparent; backdrop-filter: none; }
 .studio-marquee { z-index: 2; }
 @keyframes frame-float { 0%, 100% { transform: translateY(0) rotate(-.25deg); } 50% { transform: translateY(-7px) rotate(.25deg); } }
 @media (max-width: 680px) {
@@ -511,9 +511,6 @@
 .studio-live-video { filter: saturate(.82) brightness(.76) blur(.15px); }
 .countdown-studio.camera-active .studio-vignette { backdrop-filter: blur(.45px); }
 .studio-clock { align-items: baseline; gap: clamp(7px, 2.2vw, 21px); }
-.studio-clock .time-unit:last-child > span { min-width: clamp(54px, 7vw, 86px); font-size: clamp(25px, 4vw, 46px); color: #dce5c6; }
-.studio-clock .time-unit:last-child small { color: #dce5c6; }
-.studio-clock > .millisecond-dot { margin-inline: -8px; font-size: clamp(18px, 3vw, 30px); }
 .countdown-studio.final-five .studio-frame { animation: countdown-heartbeat .92s ease-in-out infinite; }
 .countdown-studio.final-five .studio-live-video { animation: countdown-camera-float 2.8s ease-in-out infinite; }
 .countdown-studio.final-five .studio-clock .time-unit > span { color: #f4c3a6; text-shadow: 0 0 24px rgba(245, 163, 132, .5); }
@@ -550,8 +547,6 @@
 @media (max-width: 680px) {
   .studio-clock { gap: 6px; }
   .studio-clock .time-unit > span { min-width: 38px; }
-  .studio-clock .time-unit:last-child > span { min-width: 42px; font-size: clamp(21px, 6vw, 30px); }
-  .studio-clock > .millisecond-dot { margin-inline: -5px; }
   .celebration-stage { min-height: 62vh; gap: 12px; }
   .celebration-stage h2 { letter-spacing: -2px; }
 }
@@ -599,6 +594,44 @@
   .countdown-actions { grid-column: 2; grid-row: 1; margin: 0; }
   .countdown-numbers { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; gap: 7px; }
   .countdown-wide-note { grid-column: 1 / -1; grid-row: 3; gap: 9px; padding-top: 10px; font-size: 10px; }
+}
+@media screen and (max-width: 760px) and (orientation: portrait) {
+  .countdown-studio {
+    inset: auto;
+    top: 50%;
+    left: 50%;
+    width: 100dvh;
+    height: 100vw;
+    min-height: 0;
+    transform: translate(-50%, -50%) rotate(90deg);
+    transform-origin: center;
+  }
+  .studio-frame {
+    width: calc(100dvh - 34px);
+    max-height: calc(100vw - 83px);
+    padding: 8px 14px;
+  }
+  .studio-content {
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+    padding: 9px 4px;
+  }
+  .studio-kicker { font-size: 8px; }
+  .studio-overline { margin: 8px 0 3px; font-size: 7px; }
+  .studio-content h2 { font-size: clamp(36px, 7vw, 58px); letter-spacing: -2px; }
+  .studio-clock { gap: clamp(5px, 1.8vw, 13px); margin: 9px auto 5px; }
+  .studio-clock .time-unit > span { min-width: clamp(34px, 6vw, 54px); font-size: clamp(25px, 5vw, 41px); }
+  .studio-clock .time-unit small { margin-top: 3px; font-size: 7px; }
+  .studio-clock > b { margin-top: 2px; font-size: clamp(17px, 3vw, 25px); }
+  .studio-caption { margin: 4px 0 0; font-size: 9px; }
+  .studio-frame-top, .studio-frame-bottom { padding-block: 7px; font-size: 7px; }
+  .studio-close { top: 5px; right: 9px; width: 36px; height: 36px; font-size: 26px; }
+  .studio-marquee { padding-block: 8px; font-size: 8px; }
+  .celebration-stage { width: calc(100dvh - 40px); min-height: calc(100vw - 72px); gap: 8px; }
+  .celebration-stage h2 { font-size: clamp(48px, 10vw, 80px); }
+  .celebration-stage p { font-size: clamp(19px, 4vw, 30px); }
+  .celebration-kicker { font-size: 8px; }
 }
 
 .custom-greeting-label {

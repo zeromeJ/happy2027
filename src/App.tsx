@@ -388,7 +388,7 @@ function App() {
         </div> : <div className="studio-frame">
           <div className="studio-frame-edge" aria-hidden="true" />
           <div className="studio-frame-top"><span>HAPPY NEW YEAR CLUB</span><span><i /> SEOUL · 2027</span></div>
-          <div className="studio-content"><span className="studio-kicker"><i /> YOUR CAMERA IS LIVE</span><p className="studio-overline">THE MOMENT WE’VE BEEN WAITING FOR</p><h2>안녕, 2027<span>!</span></h2><div className="studio-clock"><TimeUnit value={hours} label="HRS" /><b>:</b><TimeUnit value={minutes} label="MIN" /><b>:</b><TimeUnit value={seconds} label="SEC" /><b className="millisecond-dot">.</b><TimeUnit value={milliseconds} label="MS" /></div><p className="studio-caption">소중한 사람들과 화면을 켜고 새해를 맞이해요.</p></div>
+          <div className="studio-content"><span className="studio-kicker"><i /> YOUR CAMERA IS LIVE</span><p className="studio-overline">THE MOMENT WE’VE BEEN WAITING FOR</p><h2>안녕, 2027<span>!</span></h2><div className="studio-clock"><TimeUnit value={hours} label="HRS" /><b>:</b><TimeUnit value={minutes} label="MIN" /><b>:</b><TimeUnit value={seconds} label="SEC" /><b>:</b><TimeUnit value={milliseconds} label="MS" /></div><p className="studio-caption">소중한 사람들과 화면을 켜고 새해를 맞이해요.</p></div>
           <div className="studio-frame-bottom"><span>MAKE A WISH · KEEP THIS MOMENT</span><span>✳ 01 / 01</span></div>
         </div>}
         <div className="studio-marquee" aria-hidden="true"><div className="studio-marquee-track">{Array.from({ length: 16 }, (_, index) => <span key={index}>✳ MAKE A WISH　✳ HELLO 2027　</span>)}</div></div>
@@ -422,10 +422,9 @@ function FireworksCanvas() {
     let pixelRatio = 1
 
     const resize = () => {
-      const rect = canvas.getBoundingClientRect()
       pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5)
-      width = rect.width
-      height = rect.height
+      width = canvas.clientWidth
+      height = canvas.clientHeight
       canvas.width = Math.round(width * pixelRatio)
       canvas.height = Math.round(height * pixelRatio)
       context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
