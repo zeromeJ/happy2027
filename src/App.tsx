@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import JSZip from 'jszip'
 import './App.css'
 
 type LayoutId = 'strip-horizontal' | 'strip-vertical' | 'grid-portrait' | 'grid-landscape'
@@ -16,10 +17,10 @@ type Layout = {
 }
 
 const layouts: Layout[] = [
-  { id: 'strip-horizontal', title: '1 × 4', detail: '가로 스트립', cols: 4, rows: 1, ratio: '1.8 / 1' },
-  { id: 'strip-vertical', title: '4 × 1', detail: '세로 스트립', cols: 1, rows: 4, ratio: '0.58 / 1' },
-  { id: 'grid-portrait', title: '2 × 2', detail: '세로 비율', cols: 2, rows: 2, ratio: '0.76 / 1' },
-  { id: 'grid-landscape', title: '2 × 2', detail: '가로 비율', cols: 2, rows: 2, ratio: '1.28 / 1' },
+  { id: 'strip-horizontal', title: '1 × 4', detail: '사진 3 : 4', cols: 4, rows: 1, ratio: '3 / 4' },
+  { id: 'strip-vertical', title: '4 × 1', detail: '사진 4 : 3', cols: 1, rows: 4, ratio: '4 / 3' },
+  { id: 'grid-portrait', title: '2 × 2', detail: '3 : 4 세로', cols: 2, rows: 2, ratio: '3 / 4' },
+  { id: 'grid-landscape', title: '2 × 2', detail: '4 : 3 가로', cols: 2, rows: 2, ratio: '4 / 3' },
 ]
 
 const patterns: { id: PatternId; label: string; sample: string }[] = [
@@ -49,13 +50,6 @@ const palettes = [
   { name: '블랙', color: '#1d1d1d', ink: '#ffffff' },
 ]
 
-const stickers = [
-  { glyph: '♡', color: '#e8aeb7', label: '하트' },
-  { glyph: '✳', color: '#d5b956', label: '별꽃' },
-  { glyph: '✦', color: '#a8bdad', label: '반짝' },
-  { glyph: '2027', color: '#b8a5ca', label: '숫자' },
-  { glyph: '복', color: '#e29b7d', label: '복' },
-]
 const targetTime = new Date('2026-12-31T15:00:00Z').getTime()
 
 function getTimeLeft() {
@@ -99,7 +93,7 @@ function App() {
   const [secondsLeft, setSecondsLeft] = useState(getTimeLeft)
   const [celebrationMode, setCelebrationMode] = useState(getTimeLeft() === 0)
   const [cameraError, setCameraError] = useState('')
-  const [frameStickers, setFrameStickers] = useState<{ id: number; glyph: string; color: string; x: number; y: number }[]>([])
+  const [downloadingPhotos, setDownloadingPhotos] = useState(false)
   const [countdownOpen, setCountdownOpen] = useState(false)
   const [isRecording, setIsRecording] = useState(false)
   const [recordingError, setRecordingError] = useState('')
@@ -114,6 +108,8 @@ function App() {
   const layout = layouts.find((item) => item.id === layoutId) ?? layouts[1]
   const selectedPalette = palettes[paletteIndex]
   const selectedFont = fontStyles.find((font) => font.id === fontStyle) ?? fontStyles[0]
+  const [photoRatioWidth, photoRatioHeight] = layout.ratio.split('/').map(Number)
+  const photoGridRatio = `${photoRatioWidth * layout.cols} / ${photoRatioHeight * layout.rows}`
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -203,13 +199,6 @@ function App() {
     }, 1000)
   }
 
-  function addSticker(sticker: typeof stickers[number]) {
-    setFrameStickers((current) => [...current, {
-      id: Date.now() + Math.random(), glyph: sticker.glyph, color: sticker.color,
-      x: 9 + Math.random() * 72, y: 18 + Math.random() * 68,
-    }])
-  }
-
   async function startScreenRecording() {
     setRecordingError('')
     if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) {
@@ -237,7 +226,7 @@ function App() {
           const link = document.createElement('a')
           const extension = recorder.mimeType.includes('mp4') ? 'mp4' : 'webm'
           link.href = url
-          link.download = `happy-2027-countdown.${extension}`
+          link.download = addTimestampToFilename(`happy-2027-countdown.${extension}`)
           document.body.appendChild(link)
           link.click()
           link.remove()
@@ -272,7 +261,6 @@ function App() {
     }
     if (shooting) return
     setPhotos([])
-    setFrameStickers([])
     setShooting(true)
     let remaining = 12
     setShotCountdown(3)
@@ -293,34 +281,33 @@ function App() {
   async function downloadPhotoStrip() {
     const frame = photoFrameRef.current
     if (!frame || photos.length < 4) return
-    await document.fonts.ready
-    const scale = 3
-    const { width, height } = frame.getBoundingClientRect()
-    const clone = frame.cloneNode(true) as HTMLDivElement
-    inlineComputedTree(frame, clone)
-    clone.style.setProperty('width', `${width}px`)
-    clone.style.setProperty('height', `${height}px`)
-    clone.style.setProperty('max-width', 'none')
-    clone.style.setProperty('min-height', '0')
-    const markup = new XMLSerializer().serializeToString(clone)
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(width * scale)}" height="${Math.round(height * scale)}" viewBox="0 0 ${width} ${height}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${width}px;height:${height}px;overflow:hidden">${markup}</div></foreignObject></svg>`
-    const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
+    setDownloadingPhotos(true)
     try {
-      const image = await loadImage(svgUrl)
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.round(width * scale)
-      canvas.height = Math.round(height * scale)
-      const context = canvas.getContext('2d')
-      if (!context) return
-      context.drawImage(image, 0, 0, canvas.width, canvas.height)
-      const link = document.createElement('a')
-      link.download = 'happy-2027-photobooth.png'
-      link.href = canvas.toDataURL('image/png')
-      link.click()
+      const canvas = await renderPhotoFrame(frame, 4)
+      const frameBlob = await canvasToBlob(canvas)
+      downloadBlob(frameBlob, 'happy-2027-photo-frame.png')
     } catch {
-      setCameraError('프레임 이미지 저장에 실패했어요. 잠시 후 다시 시도해 주세요.')
+      setCameraError('네컷 프레임 저장에 실패했어요. 다시 시도해 주세요.')
     } finally {
-      URL.revokeObjectURL(svgUrl)
+      setDownloadingPhotos(false)
+    }
+  }
+
+  async function downloadOriginalPhotos() {
+    if (photos.length < 4) return
+    setDownloadingPhotos(true)
+    try {
+      const zip = new JSZip()
+      photos.forEach((photo, index) => {
+        const base64 = photo.substring(photo.indexOf(',') + 1)
+        zip.file(`original-photo-${String(index + 1).padStart(2, '0')}.jpg`, base64, { base64: true })
+      })
+      const bundle = await zip.generateAsync({ type: 'blob' })
+      downloadBlob(bundle, 'happy-2027-original-photos.zip')
+    } catch {
+      setCameraError('원본 사진을 저장하지 못했어요. 다시 시도해 주세요.')
+    } finally {
+      setDownloadingPhotos(false)
     }
   }
 
@@ -390,23 +377,17 @@ function App() {
               <div className="choice-label font-label">타이포 스타일 <span>문구 폰트</span></div>
               <div className="font-options">{fontStyles.map((font) => <button key={font.id} type="button" className={`font-option ${fontStyle === font.id ? 'active' : ''}`} onClick={() => setFontStyle(font.id)} aria-pressed={fontStyle === font.id}><span style={{ fontFamily: font.family }}>{font.sample}</span><small>{font.label}</small></button>)}</div>
             </div>
-            {photos.length > 0 && <div className="control-card editor-card">
-              <div className="control-title"><span className="step-number">04</span><div><h3>사진 꾸미기</h3><p>같은 톤의 스티커로 마무리해요.</p></div><span className="control-doodle">✦</span></div>
-              <div className="sticker-options">{stickers.map((sticker) => <button key={sticker.label} type="button" className="sticker-option" onClick={() => addSticker(sticker)} aria-label={`${sticker.label} 스티커 추가`}><span style={{ color: sticker.color }}>{sticker.glyph}</span><small>{sticker.label}</small></button>)}</div>
-              {frameStickers.length > 0 && <button className="clear-stickers" type="button" onClick={() => setFrameStickers([])}>스티커 모두 지우기 ↺</button>}
-            </div>}
           </div>
 
           <div className="preview-column">
             <div className="preview-header"><span><i className="preview-dot" /> FRAME PREVIEW</span><span>NO. 2027 — 01</span></div>
             <div className="frame-stage">
-              <div ref={photoFrameRef} className={`photo-frame pattern-${pattern} layout-${layoutId}`} style={{ backgroundColor: selectedPalette.color, color: selectedPalette.ink, aspectRatio: layout.ratio }}>
+              <div ref={photoFrameRef} className={`photo-frame pattern-${pattern} layout-${layoutId}`} style={{ backgroundColor: selectedPalette.color, color: selectedPalette.ink }}>
                 <div className="frame-topline">{pattern === 'doodle' ? 'NEW YEAR CLUB' : '✳ NEW YEAR CLUB ✳'}</div>
                 <div className={`frame-greeting type-${fontStyle}`} style={{ fontFamily: selectedFont.family }}>{greeting || '새해 복 많이!'}</div>
-                <div className="photo-grid" style={{ gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))` }}>
+                <div className="photo-grid" style={{ gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))`, aspectRatio: photoGridRatio }}>
                   {Array.from({ length: 4 }, (_, index) => <div className={`photo-cell ${photos[index] ? 'has-photo' : ''}`} key={index}>{photos[index] ? <img src={photos[index]} alt={`촬영한 사진 ${index + 1}`} /> : <span>＋</span>}<small>0{index + 1}</small></div>)}
                 </div>
-                {frameStickers.map((sticker) => <button key={sticker.id} className="frame-sticker" style={{ left: `${sticker.x}%`, top: `${sticker.y}%`, color: sticker.color }} type="button" title="눌러서 스티커 삭제" aria-label="스티커 삭제" onClick={() => setFrameStickers((current) => current.filter((item) => item.id !== sticker.id))}>{sticker.glyph}</button>)}
                 <div className="frame-bottomline"><span>BYE 2026, HI 2027!</span></div>
                 <span className="frame-corner corner-tl">✳</span><span className="frame-corner corner-br">✦</span>
               </div>
@@ -419,8 +400,11 @@ function App() {
                 {cameraOn && <div className="shot-counter">{photos.length} / 4 SHOTS</div>}
               </div>
               <div className="camera-actions">
-                {photos.length >= 4 && !shooting ? <button className="shutter-button" type="button" onClick={() => void downloadPhotoStrip()}>사진 프레임 다운로드 <span>↓</span></button> : <button className="shutter-button" type="button" onClick={startPhotoSession} disabled={shooting}>{shooting ? '3초 간격으로 4컷 촬영 중…' : cameraOn ? '4컷 촬영 시작' : '카메라 켜고 시작하기'} <span>{shooting ? '…' : '●'}</span></button>}
-                {photos.length > 0 && <button className="retake-button" type="button" onClick={() => { setPhotos([]); setFrameStickers([]) }}>다시 찍기</button>}
+                {photos.length >= 4 && !shooting ? <>
+                  <button className="shutter-button" type="button" onClick={() => void downloadPhotoStrip()} disabled={downloadingPhotos}>네컷 프레임 다운로드 <span>↓</span></button>
+                  <button className="original-download-button" type="button" onClick={() => void downloadOriginalPhotos()} disabled={downloadingPhotos}>원본 4장 다운로드 <span>↓</span></button>
+                </> : <button className="shutter-button" type="button" onClick={startPhotoSession} disabled={shooting}>{shooting ? '3초 간격으로 4컷 촬영 중…' : cameraOn ? '4컷 촬영 시작' : '카메라 켜고 시작하기'} <span>{shooting ? '…' : '●'}</span></button>}
+                {photos.length > 0 && <button className="retake-button" type="button" onClick={() => setPhotos([])}>다시 찍기</button>}
               </div>
               {cameraError && <p className="camera-error" role="alert">{cameraError}</p>}
               {photos.length > 0 && photos.length < 4 && <p className="shoot-hint">3초 간격으로 네 장을 촬영해요. {4 - photos.length}장 남았어요!</p>}
@@ -453,31 +437,186 @@ function TimeUnit({ value, label }: { value: number; label: string }) {
   return <div className="time-unit"><span>{String(value).padStart(2, '0')}</span><small>{label}</small></div>
 }
 
-function loadImage(src: string) {
-  return new Promise<HTMLImageElement>((resolve, reject) => {
-    const image = new Image()
-    image.onload = () => resolve(image)
-    image.onerror = reject
-    image.src = src
+function canvasToBlob(canvas: HTMLCanvasElement) {
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('프레임 이미지 저장에 실패했어요.')), 'image/png')
   })
 }
 
-function inlineComputedTree(source: Element, target: Element) {
-  const styles = getComputedStyle(source)
-  for (const property of styles) (target as HTMLElement | SVGElement).style.setProperty(property, styles.getPropertyValue(property), styles.getPropertyPriority(property))
-  if (source.classList.contains('photo-cell') && styles.position === 'relative' && getComputedStyle(source, '::after').content !== 'none') {
-    const afterStyle = getComputedStyle(source, '::after')
-    const dottedBorder = document.createElement('span')
-    dottedBorder.setAttribute('aria-hidden', 'true')
-    dottedBorder.style.cssText = `position:absolute;z-index:3;inset:1px;border:1px dotted currentColor;opacity:.82;transform:${afterStyle.transform};pointer-events:none;`
-    target.appendChild(dottedBorder)
+function drawCover(context: CanvasRenderingContext2D, image: HTMLImageElement, x: number, y: number, width: number, height: number) {
+  const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight)
+  const cropWidth = width / scale
+  const cropHeight = height / scale
+  context.drawImage(image, (image.naturalWidth - cropWidth) / 2, (image.naturalHeight - cropHeight) / 2, cropWidth, cropHeight, x, y, width, height)
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.download = addTimestampToFilename(filename)
+  link.href = url
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+function addTimestampToFilename(filename: string) {
+  const now = new Date()
+  const pad = (value: number) => String(value).padStart(2, '0')
+  const timestamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`
+  const extensionIndex = filename.lastIndexOf('.')
+  if (extensionIndex < 0) return `${filename}_${timestamp}`
+  return `${filename.slice(0, extensionIndex)}_${timestamp}${filename.slice(extensionIndex)}`
+}
+
+async function renderPhotoFrame(frame: HTMLDivElement, scale: number) {
+  await document.fonts.ready
+  const bounds = frame.getBoundingClientRect()
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.ceil(bounds.width * scale)
+  canvas.height = Math.ceil(bounds.height * scale)
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('이미지를 만들 수 없어요.')
+  context.scale(scale, scale)
+  context.imageSmoothingEnabled = true
+  context.imageSmoothingQuality = 'high'
+
+  const rootStyle = getComputedStyle(frame)
+  context.fillStyle = rootStyle.backgroundColor
+  context.fillRect(0, 0, bounds.width, bounds.height)
+  drawPreviewPattern(context, frame, bounds)
+
+  context.strokeStyle = rootStyle.borderColor
+  context.lineWidth = Math.max(1, Number.parseFloat(rootStyle.borderTopWidth) || 1)
+  context.strokeRect(context.lineWidth / 2, context.lineWidth / 2, bounds.width - context.lineWidth, bounds.height - context.lineWidth)
+
+  const topLine = frame.querySelector<HTMLElement>('.frame-topline')
+  const greeting = frame.querySelector<HTMLElement>('.frame-greeting')
+  const footer = frame.querySelector<HTMLElement>('.frame-bottomline')
+  if (topLine) drawPreviewText(context, topLine, bounds)
+  if (greeting) drawPreviewText(context, greeting, bounds)
+
+  const cells = Array.from(frame.querySelectorAll<HTMLElement>('.photo-cell'))
+  for (const cell of cells) {
+    const cellBounds = cell.getBoundingClientRect()
+    const x = cellBounds.left - bounds.left
+    const y = cellBounds.top - bounds.top
+    const cellStyle = getComputedStyle(cell)
+    const imageElement = cell.querySelector('img')
+    context.fillStyle = cellStyle.backgroundColor
+    context.fillRect(x, y, cellBounds.width, cellBounds.height)
+    if (imageElement?.complete && imageElement.naturalWidth > 0) {
+      drawCover(context, imageElement, x, y, cellBounds.width, cellBounds.height)
+    } else {
+      const placeholder = cell.querySelector<HTMLElement>(':scope > span')
+      if (placeholder) drawPreviewText(context, placeholder, bounds)
+    }
+    const borderWidth = Number.parseFloat(cellStyle.borderTopWidth) || 0
+    if (frame.classList.contains('pattern-doodle')) {
+      context.save()
+      context.strokeStyle = rootStyle.color
+      context.globalAlpha = 0.82
+      context.lineWidth = 1
+      context.setLineDash([1.5, 4])
+      context.strokeRect(x + 1, y + 1, cellBounds.width - 2, cellBounds.height - 2)
+      context.restore()
+    } else if (borderWidth > 0 && cellStyle.borderTopColor !== 'rgba(0, 0, 0, 0)') {
+      context.strokeStyle = cellStyle.borderTopColor
+      context.lineWidth = borderWidth
+      context.strokeRect(x + borderWidth / 2, y + borderWidth / 2, cellBounds.width - borderWidth, cellBounds.height - borderWidth)
+    }
   }
-  const sourceChildren = Array.from(source.children)
-  const targetChildren = Array.from(target.children)
-  sourceChildren.forEach((child, index) => {
-    const targetChild = targetChildren[index]
-    if (targetChild) inlineComputedTree(child, targetChild)
+  if (footer) drawPreviewText(context, footer, bounds)
+  return canvas
+}
+
+function drawPreviewText(context: CanvasRenderingContext2D, element: HTMLElement, frameBounds: DOMRect) {
+  const bounds = element.getBoundingClientRect()
+  const style = getComputedStyle(element)
+  const text = element.innerText.trim()
+  if (!text) return
+  context.save()
+  context.globalAlpha = Number.parseFloat(style.opacity) || 1
+  context.fillStyle = style.color
+  context.font = `${style.fontStyle} ${style.fontVariant} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+  context.textAlign = style.textAlign === 'start' ? 'left' : style.textAlign === 'end' ? 'right' : (style.textAlign as CanvasTextAlign)
+  context.textBaseline = 'middle'
+  const left = bounds.left - frameBounds.left
+  const top = bounds.top - frameBounds.top
+  const maxWidth = Math.max(1, bounds.width - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight))
+  const lineHeight = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.2
+  const lines = wrapPreviewText(context, text, maxWidth)
+  const textX = context.textAlign === 'left' ? left : context.textAlign === 'right' ? left + bounds.width : left + bounds.width / 2
+  const alignment = context.textAlign
+  const textY = top + bounds.height / 2 - ((lines.length - 1) * lineHeight) / 2
+  context.beginPath()
+  context.rect(left, top, bounds.width, bounds.height)
+  context.clip()
+  lines.forEach((line, index) => drawPreviewLine(context, line, textX, textY + index * lineHeight, alignment, style))
+  context.restore()
+}
+
+function drawPreviewLine(context: CanvasRenderingContext2D, line: string, anchorX: number, y: number, alignment: CanvasTextAlign, style: CSSStyleDeclaration) {
+  context.font = `${style.fontStyle} ${style.fontVariant} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+  context.textAlign = alignment
+  context.lineJoin = 'round'
+  context.lineWidth = 0.18
+  context.strokeStyle = style.color
+  context.strokeText(line, anchorX, y)
+  context.fillText(line, anchorX, y)
+}
+
+function wrapPreviewText(context: CanvasRenderingContext2D, text: string, maxWidth: number) {
+  const explicitLines = text.split('\n')
+  return explicitLines.flatMap((line) => {
+    const wrapped: string[] = []
+    let current = ''
+    for (const character of Array.from(line)) {
+      const next = current + character
+      if (current && context.measureText(next).width > maxWidth) {
+        wrapped.push(current)
+        current = character
+      } else current = next
+    }
+    if (current || wrapped.length === 0) wrapped.push(current)
+    return wrapped
   })
+}
+
+function drawPreviewPattern(context: CanvasRenderingContext2D, frame: HTMLElement, bounds: DOMRect) {
+  const color = getComputedStyle(frame).color
+  context.save()
+  context.strokeStyle = color
+  context.fillStyle = color
+  context.globalAlpha = frame.classList.contains('pattern-doodle') ? 0 : 0.13
+  if (frame.classList.contains('pattern-dots')) {
+    for (let x = 4; x < bounds.width; x += 18) for (let y = 4; y < bounds.height; y += 18) {
+      context.beginPath()
+      context.arc(x, y, 0.8, 0, Math.PI * 2)
+      context.fill()
+    }
+  } else if (frame.classList.contains('pattern-check')) {
+    const size = 14
+    for (let x = -size; x < bounds.width + size; x += size * 2) for (let y = -size; y < bounds.height + size; y += size * 2) {
+      context.save()
+      context.translate(x + size / 2, y + size / 2)
+      context.rotate(Math.PI / 4)
+      context.fillRect(-size / 2, -size / 2, size, size)
+      context.restore()
+    }
+  } else if (frame.classList.contains('pattern-argyle')) {
+    context.lineWidth = 1
+    for (let x = -bounds.height; x < bounds.width + bounds.height; x += 32) {
+      context.beginPath()
+      context.moveTo(x, 0)
+      context.lineTo(x + bounds.height, bounds.height)
+      context.moveTo(x, 0)
+      context.lineTo(x - bounds.height, bounds.height)
+      context.stroke()
+    }
+  }
+  context.restore()
 }
 
 export default App
