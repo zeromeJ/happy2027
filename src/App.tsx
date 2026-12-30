@@ -91,8 +91,6 @@ function App() {
   const [shooting, setShooting] = useState(false)
   const [shotCountdown, setShotCountdown] = useState<number | null>(null)
   const [secondsLeft, setSecondsLeft] = useState(getTimeLeft)
-  const [now, setNow] = useState(() => Date.now())
-  const [testCountdownEndsAt, setTestCountdownEndsAt] = useState<number | null>(null)
   const [newYearCelebrated, setNewYearCelebrated] = useState(getTimeLeft() === 0)
   const [celebrationMode, setCelebrationMode] = useState(getTimeLeft() === 0)
   const [cameraError, setCameraError] = useState('')
@@ -112,18 +110,15 @@ function App() {
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      const currentTime = Date.now()
-      setNow(currentTime)
       const left = getTimeLeft()
       setSecondsLeft(left)
-      const displayedLeft = testCountdownEndsAt === null ? left : Math.max(0, testCountdownEndsAt - currentTime)
-      if (displayedLeft === 0 && !newYearCelebrated) {
+      if (left === 0 && !newYearCelebrated) {
         setCelebrationMode(true)
         setNewYearCelebrated(true)
       }
     }, countdownOpen ? 50 : 1000)
     return () => window.clearInterval(timer)
-  }, [countdownOpen, newYearCelebrated, testCountdownEndsAt])
+  }, [countdownOpen, newYearCelebrated])
 
   useEffect(() => () => {
     streamRef.current?.getTracks().forEach((track) => track.stop())
@@ -148,9 +143,7 @@ function App() {
     }
   }, [countdownOpen])
 
-  const effectiveMilliseconds = testCountdownEndsAt === null
-    ? secondsLeft
-    : Math.max(0, testCountdownEndsAt - now)
+  const effectiveMilliseconds = secondsLeft
   const days = Math.floor(effectiveMilliseconds / 86_400_000)
   const hours = Math.floor((effectiveMilliseconds % 86_400_000) / 3_600_000)
   const minutes = Math.floor((effectiveMilliseconds % 3_600_000) / 60_000)
@@ -217,17 +210,6 @@ function App() {
         shootTimerRef.current = undefined
       } else setShotCountdown(remaining)
     }, 1000)
-  }
-
-  async function startCountdownTest() {
-    if (!cameraOn) {
-      const cameraAllowed = await startCamera()
-      if (!cameraAllowed) return
-    }
-    setNewYearCelebrated(false)
-    setCelebrationMode(false)
-    setTestCountdownEndsAt(Date.now() + 5000)
-    setCountdownOpen(true)
   }
 
   function startPhotoSession() {
@@ -319,7 +301,8 @@ function App() {
         <div className="countdown-numbers">
           <TimeUnit value={days} label="DAYS" /><b>:</b><TimeUnit value={hours} label="HRS" /><b>:</b><TimeUnit value={minutes} label="MIN" /><b>:</b><TimeUnit value={seconds} label="SEC" />
         </div>
-        <div className="countdown-actions"><div className="countdown-footnote">2026 → 2027 <span>✳</span><br />카메라와 함께 새해를 맞이해요.</div><button className="countdown-open-button" type="button" onClick={() => void openCountdown()} disabled={openingCountdown}>{openingCountdown ? '카메라 확인 중…' : '새해 카운트다운하기'} <span>{openingCountdown ? '◌' : '↗'}</span></button>{cameraError && !countdownOpen && <p className="countdown-camera-error" role="alert">{cameraError}</p>}</div>
+        <div className="countdown-actions"><button className="countdown-open-button" type="button" onClick={() => void openCountdown()} disabled={openingCountdown}>{openingCountdown ? '카메라 확인 중…' : '새해 카운트다운하기'} <span>{openingCountdown ? '◌' : '↗'}</span></button>{cameraError && !countdownOpen && <p className="countdown-camera-error" role="alert">{cameraError}</p>}</div>
+        <div className="countdown-wide-note"><span>2026 → 2027 <i>✳</i></span><span>카메라와 함께 새해를 맞이해요.</span></div>
         <div className="countdown-tape" aria-hidden="true"><span>GOODBYE 2026 ✳ HELLO 2027 ✳ MAKE A WISH ✳ GOODBYE 2026 ✳ HELLO 2027 ✳ MAKE A WISH ✳</span></div>
       </section>
 
@@ -408,8 +391,7 @@ function App() {
           <div className="studio-content"><span className="studio-kicker"><i /> YOUR CAMERA IS LIVE</span><p className="studio-overline">THE MOMENT WE’VE BEEN WAITING FOR</p><h2>안녕, 2027<span>!</span></h2><div className="studio-clock"><TimeUnit value={hours} label="HRS" /><b>:</b><TimeUnit value={minutes} label="MIN" /><b>:</b><TimeUnit value={seconds} label="SEC" /><b className="millisecond-dot">.</b><TimeUnit value={milliseconds} label="MS" /></div><p className="studio-caption">소중한 사람들과 화면을 켜고 새해를 맞이해요.</p></div>
           <div className="studio-frame-bottom"><span>MAKE A WISH · KEEP THIS MOMENT</span><span>✳ 01 / 01</span></div>
         </div>}
-        <div className="studio-marquee">✳ MAKE A WISH　✳ HELLO 2027　✳ MAKE A WISH　✳ HELLO 2027　✳ MAKE A WISH　✳ HELLO 2027</div>
-        <button className="countdown-test-button" type="button" onClick={startCountdownTest}>5초 전 테스트 ↻</button>
+        <div className="studio-marquee" aria-hidden="true"><div className="studio-marquee-track">{Array.from({ length: 16 }, (_, index) => <span key={index}>✳ MAKE A WISH　✳ HELLO 2027　</span>)}</div></div>
       </div>}
     </main>
   )
