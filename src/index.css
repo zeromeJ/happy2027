@@ -1,0 +1,28 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Jua&family=Nanum+Pen+Script&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+
+:root {
+  font-family: 'Space Grotesk', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  color: #282018;
+  background: #fff9ec;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-optical-sizing: auto;
+  font-weight: 400;
+  --paper: #fff9ec;
+  --ink: #282018;
+  --hot-pink: #fa5a77;
+  --yellow: #f6df57;
+  --mono: 'DM Mono', monospace;
+  --round: 'Jua', 'Apple SD Gothic Neo', sans-serif;
+}
+
+* { box-sizing: border-box; }
+html { min-width: 360px; scroll-behavior: smooth; }
+body { margin: 0; min-width: 360px; min-height: 100vh; }
+button, a { font: inherit; }
+button { color: inherit; }
+button:focus-visible, a:focus-visible { outline: 3px solid #258b78; outline-offset: 3px; }
+::selection { background: #f7d951; color: #282018; }
+#root { min-height: 100vh; }

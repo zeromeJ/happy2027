@@ -1,0 +1,483 @@
+import { useEffect, useRef, useState } from 'react'
+import './App.css'
+
+type LayoutId = 'strip-horizontal' | 'strip-vertical' | 'grid-portrait' | 'grid-landscape'
+type PatternId = 'solid' | 'dots' | 'check' | 'doodle' | 'argyle'
+type FontStyleId = 'rounded' | 'modern' | 'mono' | 'handwritten'
+type FaceMood = 'smile' | 'grin' | 'wink' | 'cool'
+
+type Layout = {
+  id: LayoutId
+  title: string
+  detail: string
+  cols: number
+  rows: number
+  ratio: string
+}
+
+const layouts: Layout[] = [
+  { id: 'strip-horizontal', title: '1 × 4', detail: '가로 스트립', cols: 4, rows: 1, ratio: '1.8 / 1' },
+  { id: 'strip-vertical', title: '4 × 1', detail: '세로 스트립', cols: 1, rows: 4, ratio: '0.58 / 1' },
+  { id: 'grid-portrait', title: '2 × 2', detail: '세로 비율', cols: 2, rows: 2, ratio: '0.76 / 1' },
+  { id: 'grid-landscape', title: '2 × 2', detail: '가로 비율', cols: 2, rows: 2, ratio: '1.28 / 1' },
+]
+
+const patterns: { id: PatternId; label: string; sample: string }[] = [
+  { id: 'solid', label: '심플', sample: 'plain' },
+  { id: 'dots', label: '땡땡이', sample: 'dots' },
+  { id: 'check', label: '체크', sample: 'check' },
+  { id: 'doodle', label: '낙서', sample: 'doodle' },
+  { id: 'argyle', label: '아가일', sample: 'argyle' },
+]
+
+const greetings = ['HAPPY 2027', '해피 2027', 'BYE 2026', '복 많이 받으세요!']
+const maxGreetingLength = 24
+const fontStyles: { id: FontStyleId; label: string; family: string; canvasFamily: string; sample: string }[] = [
+  { id: 'rounded', label: '동글', family: "'Jua', sans-serif", canvasFamily: "'Jua', sans-serif", sample: '새해 복' },
+  { id: 'modern', label: '모던', family: "'Space Grotesk', sans-serif", canvasFamily: "'Space Grotesk', sans-serif", sample: '2027!' },
+  { id: 'mono', label: '모노', family: "'DM Mono', monospace", canvasFamily: "'DM Mono', monospace", sample: 'HNY 27' },
+  { id: 'handwritten', label: '손글씨', family: "'Nanum Pen Script', cursive", canvasFamily: "'Nanum Pen Script', cursive", sample: '새해 인사' },
+]
+const palettes = [
+  { name: '버터', color: '#f3e5a5', ink: '#352d2d' },
+  { name: '블러시', color: '#edc7c8', ink: '#352d2d' },
+  { name: '세이지', color: '#c6d4c1', ink: '#293631' },
+  { name: '라일락', color: '#d2c6df', ink: '#352d40' },
+  { name: '스카이', color: '#c5d9e6', ink: '#2b3640' },
+  { name: '크림', color: '#f4eee2', ink: '#352d2d' },
+  { name: '화이트', color: '#ffffff', ink: '#252525' },
+  { name: '블랙', color: '#1d1d1d', ink: '#ffffff' },
+]
+
+const stickers = [
+  { glyph: '♡', color: '#e8aeb7', label: '하트' },
+  { glyph: '✳', color: '#d5b956', label: '별꽃' },
+  { glyph: '✦', color: '#a8bdad', label: '반짝' },
+  { glyph: '2027', color: '#b8a5ca', label: '숫자' },
+  { glyph: '복', color: '#e29b7d', label: '복' },
+]
+const targetTime = new Date('2026-12-31T15:00:00Z').getTime()
+
+function getTimeLeft() {
+  return Math.max(0, targetTime - Date.now())
+}
+
+function FlatFace({ mood }: { mood: FaceMood }) {
+  const fill = { smile: '#f0ce7d', grin: '#cbdcc7', wink: '#e9c4c2', cool: '#c6d9e3' }[mood]
+  return (
+    <svg className="flat-face" viewBox="0 0 64 64" aria-hidden="true">
+      <circle cx="32" cy="32" r="28" fill={fill} />
+      {mood === 'cool' ? <>
+        <rect x="13" y="23" width="17" height="12" rx="4" fill="#344039" />
+        <rect x="34" y="23" width="17" height="12" rx="4" fill="#344039" />
+        <path d="M30 28h4" stroke="#344039" strokeWidth="3" strokeLinecap="round" />
+        <path d="M23 43q9 9 18 0" fill="none" stroke="#344039" strokeWidth="3" strokeLinecap="round" />
+      </> : <>
+        {mood === 'wink'
+          ? <><circle cx="22" cy="27" r="2.7" fill="#344039" /><path d="M37 27q4 4 8 0" fill="none" stroke="#344039" strokeWidth="2.8" strokeLinecap="round" /></>
+          : <><circle cx="22" cy="27" r="2.7" fill="#344039" /><circle cx="42" cy="27" r="2.7" fill="#344039" /></>}
+        <circle cx="15" cy="37" r="3" fill="#df9d95" opacity=".55" />
+        <circle cx="49" cy="37" r="3" fill="#df9d95" opacity=".55" />
+        {mood === 'grin'
+          ? <><path d="M21 39q11 17 22 0q-11 5-22 0" fill="#344039" /><path d="M25 42q7 3 14 0" stroke="#fffaf0" strokeWidth="2" strokeLinecap="round" /></>
+          : <path d={mood === 'wink' ? 'M25 41q7 8 15 0' : 'M22 39q10 12 20 0'} fill="none" stroke="#344039" strokeWidth="3" strokeLinecap="round" />}
+      </>}
+    </svg>
+  )
+}
+
+function App() {
+  const [layoutId, setLayoutId] = useState<LayoutId>('strip-vertical')
+  const [pattern, setPattern] = useState<PatternId>('doodle')
+  const [paletteIndex, setPaletteIndex] = useState(0)
+  const [greeting, setGreeting] = useState(greetings[0])
+  const [fontStyle, setFontStyle] = useState<FontStyleId>('rounded')
+  const [photos, setPhotos] = useState<string[]>([])
+  const [cameraOn, setCameraOn] = useState(false)
+  const [shooting, setShooting] = useState(false)
+  const [shotCountdown, setShotCountdown] = useState<number | null>(null)
+  const [secondsLeft, setSecondsLeft] = useState(getTimeLeft)
+  const [celebrationMode, setCelebrationMode] = useState(getTimeLeft() === 0)
+  const [cameraError, setCameraError] = useState('')
+  const [frameStickers, setFrameStickers] = useState<{ id: number; glyph: string; color: string; x: number; y: number }[]>([])
+  const [countdownOpen, setCountdownOpen] = useState(false)
+  const [isRecording, setIsRecording] = useState(false)
+  const [recordingError, setRecordingError] = useState('')
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const countdownVideoRef = useRef<HTMLVideoElement>(null)
+  const photoFrameRef = useRef<HTMLDivElement>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const shootTimerRef = useRef<number | undefined>(undefined)
+  const recorderRef = useRef<MediaRecorder | null>(null)
+  const recordingStreamRef = useRef<MediaStream | null>(null)
+  const recordingChunksRef = useRef<Blob[]>([])
+  const layout = layouts.find((item) => item.id === layoutId) ?? layouts[1]
+  const selectedPalette = palettes[paletteIndex]
+  const selectedFont = fontStyles.find((font) => font.id === fontStyle) ?? fontStyles[0]
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const left = getTimeLeft()
+      setSecondsLeft(left)
+      if (left === 0) setCelebrationMode(true)
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useEffect(() => () => {
+    streamRef.current?.getTracks().forEach((track) => track.stop())
+    recordingStreamRef.current?.getTracks().forEach((track) => track.stop())
+    if (shootTimerRef.current) window.clearInterval(shootTimerRef.current)
+  }, [])
+
+  useEffect(() => {
+    if (!cameraOn || !streamRef.current) return
+    if (videoRef.current) videoRef.current.srcObject = streamRef.current
+    if (countdownVideoRef.current) countdownVideoRef.current.srcObject = streamRef.current
+  }, [cameraOn, countdownOpen])
+
+  useEffect(() => {
+    if (!countdownOpen) return
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setCountdownOpen(false)
+        if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
+      }
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [countdownOpen])
+
+  const days = Math.floor(secondsLeft / 86_400_000)
+  const hours = Math.floor((secondsLeft % 86_400_000) / 3_600_000)
+  const minutes = Math.floor((secondsLeft % 3_600_000) / 60_000)
+  const seconds = Math.floor((secondsLeft % 60_000) / 1000)
+
+  async function startCamera() {
+    setCameraError('')
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })
+      streamRef.current = stream
+      if (videoRef.current) videoRef.current.srcObject = stream
+      if (countdownVideoRef.current) countdownVideoRef.current.srcObject = stream
+      setCameraOn(true)
+    } catch {
+      setCameraError('카메라를 켤 수 없어요. 브라우저 권한을 확인해 주세요.')
+    }
+  }
+
+  function capturePhoto(replaceIndex?: number) {
+    const video = videoRef.current
+    if (!video || video.readyState < 2) return
+    const canvas = document.createElement('canvas')
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
+    const context = canvas.getContext('2d')
+    if (!context) return
+    context.translate(canvas.width, 0)
+    context.scale(-1, 1)
+    context.drawImage(video, 0, 0, canvas.width, canvas.height)
+    const captured = canvas.toDataURL('image/jpeg', 0.92)
+    setPhotos((current) => replaceIndex === undefined
+      ? [...current.slice(0, 3), captured]
+      : current.map((photo, index) => index === replaceIndex ? captured : photo))
+  }
+
+  function retakePhoto(index: number) {
+    if (shooting || !cameraOn) return
+    setShotCountdown(3)
+    let remaining = 3
+    shootTimerRef.current = window.setInterval(() => {
+      remaining -= 1
+      if (remaining <= 0) {
+        capturePhoto(index)
+        setShotCountdown(null)
+        if (shootTimerRef.current) window.clearInterval(shootTimerRef.current)
+        shootTimerRef.current = undefined
+      } else setShotCountdown(remaining)
+    }, 1000)
+  }
+
+  function addSticker(sticker: typeof stickers[number]) {
+    setFrameStickers((current) => [...current, {
+      id: Date.now() + Math.random(), glyph: sticker.glyph, color: sticker.color,
+      x: 9 + Math.random() * 72, y: 18 + Math.random() * 68,
+    }])
+  }
+
+  async function startScreenRecording() {
+    setRecordingError('')
+    if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) {
+      setRecordingError('이 브라우저에서는 화면 녹화를 지원하지 않아요.')
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
+      recordingStreamRef.current = stream
+      recordingChunksRef.current = []
+      const supportedMimeType = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4']
+        .find((mimeType) => MediaRecorder.isTypeSupported(mimeType))
+      if (!supportedMimeType) throw new Error('이 브라우저에서 지원하는 녹화 형식을 찾을 수 없어요.')
+      const recorder = new MediaRecorder(stream, { mimeType: supportedMimeType })
+      recorderRef.current = recorder
+      recorder.ondataavailable = (event) => { if (event.data.size > 0) recordingChunksRef.current.push(event.data) }
+      recorder.onerror = () => {
+        setRecordingError('녹화 중 문제가 생겼어요. 화면 공유 권한과 브라우저 지원을 확인해 주세요.')
+        if (recorder.state !== 'inactive') recorder.stop()
+      }
+      recorder.onstop = () => {
+        const video = new Blob(recordingChunksRef.current, { type: recorder.mimeType || supportedMimeType })
+        if (video.size > 0) {
+          const url = URL.createObjectURL(video)
+          const link = document.createElement('a')
+          const extension = recorder.mimeType.includes('mp4') ? 'mp4' : 'webm'
+          link.href = url
+          link.download = `happy-2027-countdown.${extension}`
+          document.body.appendChild(link)
+          link.click()
+          link.remove()
+          window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+        } else {
+          setRecordingError('저장된 영상이 비어 있어요. 녹화를 조금 더 진행한 뒤 중지해 주세요.')
+        }
+        recordingStreamRef.current?.getTracks().forEach((track) => track.stop())
+        recordingStreamRef.current = null
+        setIsRecording(false)
+      }
+      const [track] = stream.getVideoTracks()
+      if (!track) throw new Error('화면 영상 트랙을 가져오지 못했어요.')
+      track.addEventListener('ended', () => recorder.state !== 'inactive' && recorder.stop(), { once: true })
+      recorder.start(500)
+      setIsRecording(true)
+    } catch (error) {
+      recordingStreamRef.current?.getTracks().forEach((track) => track.stop())
+      recordingStreamRef.current = null
+      setRecordingError(error instanceof Error && error.message !== 'Permission dismissed' ? error.message : '화면 공유가 취소됐어요. 녹화하려면 공유할 탭을 선택해 주세요.')
+    }
+  }
+
+  function stopScreenRecording() {
+    if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
+  }
+
+  function startPhotoSession() {
+    if (!cameraOn) {
+      void startCamera()
+      return
+    }
+    if (shooting) return
+    setPhotos([])
+    setFrameStickers([])
+    setShooting(true)
+    let remaining = 12
+    setShotCountdown(3)
+    shootTimerRef.current = window.setInterval(() => {
+      remaining -= 1
+      if (remaining % 3 === 0) capturePhoto()
+      if (remaining <= 0) {
+        setShotCountdown(null)
+        setShooting(false)
+        if (shootTimerRef.current) window.clearInterval(shootTimerRef.current)
+        shootTimerRef.current = undefined
+      } else {
+        setShotCountdown(remaining % 3 || 3)
+      }
+    }, 1000)
+  }
+
+  async function downloadPhotoStrip() {
+    const frame = photoFrameRef.current
+    if (!frame || photos.length < 4) return
+    await document.fonts.ready
+    const scale = 3
+    const { width, height } = frame.getBoundingClientRect()
+    const clone = frame.cloneNode(true) as HTMLDivElement
+    inlineComputedTree(frame, clone)
+    clone.style.setProperty('width', `${width}px`)
+    clone.style.setProperty('height', `${height}px`)
+    clone.style.setProperty('max-width', 'none')
+    clone.style.setProperty('min-height', '0')
+    const markup = new XMLSerializer().serializeToString(clone)
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(width * scale)}" height="${Math.round(height * scale)}" viewBox="0 0 ${width} ${height}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${width}px;height:${height}px;overflow:hidden">${markup}</div></foreignObject></svg>`
+    const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
+    try {
+      const image = await loadImage(svgUrl)
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round(width * scale)
+      canvas.height = Math.round(height * scale)
+      const context = canvas.getContext('2d')
+      if (!context) return
+      context.drawImage(image, 0, 0, canvas.width, canvas.height)
+      const link = document.createElement('a')
+      link.download = 'happy-2027-photobooth.png'
+      link.href = canvas.toDataURL('image/png')
+      link.click()
+    } catch {
+      setCameraError('프레임 이미지 저장에 실패했어요. 잠시 후 다시 시도해 주세요.')
+    } finally {
+      URL.revokeObjectURL(svgUrl)
+    }
+  }
+
+  return (
+    <main className="app-shell">
+      <header className="topbar">
+        <a className="brand" href="#top" aria-label="Happy 2027 홈"><span className="brand-stamp">H</span><span>HAPPY<br />NEW YEAR!</span></a>
+        <div className="top-note"><span className="live-dot" /> NEW YEAR PHOTO CLUB <span className="top-note-star">✳</span> SEOUL · 2027</div>
+        <button className="top-link" type="button" onClick={() => document.getElementById('photobooth')?.scrollIntoView({ behavior: 'smooth' })}>포토부스 바로가기 <span>↘</span></button>
+      </header>
+
+      <section className="hero-section" id="top">
+        <div className="hero-copy">
+          <span className="eyebrow"><span className="scribble-star">✳</span> THE LAST PARTY OF 2026</span>
+          <h1>올해의 마지막,<br /><span>우리의 첫 장면.</span></h1>
+          <p>2026의 끝과 2027의 시작을 한 장에.<br />프레임을 고르고, 우리다운 순간을 남겨요.</p>
+          <button className="hero-cta" type="button" onClick={() => document.getElementById('photobooth')?.scrollIntoView({ behavior: 'smooth' })}>나만의 포토 프레임 만들기 <span>↗</span></button>
+        </div>
+        <div className="hero-art" aria-label="Happy 2027 포토 프레임 미리보기">
+          <div className="orbit orbit-one" aria-hidden="true" /><div className="orbit orbit-two" aria-hidden="true" />
+          <div className="hero-frame">
+            <div className="hero-frame-heading">HAPPY<br /><b>2027!</b></div>
+            <div className="hero-frame-photos" aria-label="플랫한 표정 일러스트 네 컷">
+              {(['smile', 'grin', 'wink', 'cool'] as const).map((mood) => <div key={mood}><FlatFace mood={mood} /></div>)}
+            </div>
+            <div className="hero-frame-foot">SEOUL · 2027</div>
+          </div>
+        </div>
+      </section>
+
+      <section className="countdown-band" aria-label="2027 새해 카운트다운">
+        <div className="countdown-label"><span className="countdown-live"><i /> LIVE COUNTDOWN</span><span className="countdown-sub">새해까지 남은 시간</span></div>
+        <div className="countdown-numbers">
+          <TimeUnit value={days} label="DAYS" /><b>:</b><TimeUnit value={hours} label="HRS" /><b>:</b><TimeUnit value={minutes} label="MIN" /><b>:</b><TimeUnit value={seconds} label="SEC" />
+        </div>
+        <div className="countdown-actions"><div className="countdown-footnote">2026 → 2027 <span>✳</span><br />새해 카운트다운은<br />움직이는 숫자로!</div><button className="countdown-open-button" type="button" onClick={() => setCountdownOpen(true)}>새해 카운트다운하기 <span>↗</span></button></div>
+        <div className="countdown-tape" aria-hidden="true"><span>GOODBYE 2026 ✳ HELLO 2027 ✳ MAKE A WISH ✳ GOODBYE 2026 ✳ HELLO 2027 ✳ MAKE A WISH ✳</span></div>
+      </section>
+
+      <section className="booth-section" id="photobooth">
+        <div className="section-heading">
+          <div><span className="eyebrow">✳ YOUR 2027 MEMORY MAKER</span><h2>포토부스 <span>열기</span></h2></div>
+          <p>프레임부터 인사말까지,<br />오늘의 기분대로 골라봐요.</p>
+        </div>
+        <div className="booth-grid">
+          <div className="controls-column">
+            <div className="control-card layout-card">
+              <div className="control-title"><span className="step-number">01</span><div><h3>프레임 모양</h3><p>어떤 비율로 간직할까요?</p></div><span className="control-doodle">⌁</span></div>
+              <div className="layout-options">
+                {layouts.map((option) => <button key={option.id} className={`layout-option ${layoutId === option.id ? 'selected' : ''}`} type="button" onClick={() => setLayoutId(option.id)} aria-pressed={layoutId === option.id}>
+                  <span className={`layout-icon ${option.id}`}><i /><i /><i /><i /></span><span><b>{option.title}</b><small>{option.detail}</small></span>{layoutId === option.id && <span className="checkmark">✓</span>}
+                </button>)}
+              </div>
+            </div>
+            <div className="control-card design-card">
+              <div className="control-title"><span className="step-number">02</span><div><h3>프레임 꾸미기</h3><p>컬러와 패턴을 골라봐요.</p></div><span className="control-doodle">✎</span></div>
+              <div className="choice-label">배경 컬러 <span>{selectedPalette.name}</span></div>
+              <div className="palette-options">{palettes.map((color, index) => <button key={color.name} type="button" aria-label={color.name} title={color.name} className={`palette-swatch ${index === paletteIndex ? 'active' : ''}`} style={{ background: color.color, color: color.ink }} onClick={() => setPaletteIndex(index)}>{index === paletteIndex && <span>✓</span>}</button>)}</div>
+              <div className="choice-label pattern-label">패턴 <span>프레임 배경</span></div>
+              <div className="pattern-options">{patterns.map((item) => <button key={item.id} type="button" className={`pattern-option ${pattern === item.id ? 'active' : ''}`} onClick={() => setPattern(item.id)} aria-pressed={pattern === item.id}><span className={`pattern-chip ${item.sample}`} />{item.label}</button>)}</div>
+            </div>
+            <div className="control-card greeting-card">
+              <div className="control-title"><span className="step-number">03</span><div><h3>새해 인사</h3><p>프레임에 한마디 남기기.</p></div><span className="control-doodle">♡</span></div>
+              <div className="greeting-options">{greetings.map((text) => <button key={text} type="button" className={greeting === text ? 'active' : ''} onClick={() => setGreeting(text)}>{text}<span>{greeting === text ? '✓' : '+'}</span></button>)}</div>
+              <label className="custom-greeting-label" htmlFor="custom-greeting">직접 입력 <span>{greeting.length} / {maxGreetingLength}</span></label>
+              <input id="custom-greeting" className="custom-greeting-input" type="text" value={greeting} maxLength={maxGreetingLength} placeholder="나만의 새해 문구를 입력해요" onChange={(event) => setGreeting(event.target.value)} />
+              <div className="choice-label font-label">타이포 스타일 <span>문구 폰트</span></div>
+              <div className="font-options">{fontStyles.map((font) => <button key={font.id} type="button" className={`font-option ${fontStyle === font.id ? 'active' : ''}`} onClick={() => setFontStyle(font.id)} aria-pressed={fontStyle === font.id}><span style={{ fontFamily: font.family }}>{font.sample}</span><small>{font.label}</small></button>)}</div>
+            </div>
+            {photos.length > 0 && <div className="control-card editor-card">
+              <div className="control-title"><span className="step-number">04</span><div><h3>사진 꾸미기</h3><p>같은 톤의 스티커로 마무리해요.</p></div><span className="control-doodle">✦</span></div>
+              <div className="sticker-options">{stickers.map((sticker) => <button key={sticker.label} type="button" className="sticker-option" onClick={() => addSticker(sticker)} aria-label={`${sticker.label} 스티커 추가`}><span style={{ color: sticker.color }}>{sticker.glyph}</span><small>{sticker.label}</small></button>)}</div>
+              {frameStickers.length > 0 && <button className="clear-stickers" type="button" onClick={() => setFrameStickers([])}>스티커 모두 지우기 ↺</button>}
+            </div>}
+          </div>
+
+          <div className="preview-column">
+            <div className="preview-header"><span><i className="preview-dot" /> FRAME PREVIEW</span><span>NO. 2027 — 01</span></div>
+            <div className="frame-stage">
+              <div ref={photoFrameRef} className={`photo-frame pattern-${pattern} layout-${layoutId}`} style={{ backgroundColor: selectedPalette.color, color: selectedPalette.ink, aspectRatio: layout.ratio }}>
+                <div className="frame-topline">{pattern === 'doodle' ? 'NEW YEAR CLUB' : '✳ NEW YEAR CLUB ✳'}</div>
+                <div className={`frame-greeting type-${fontStyle}`} style={{ fontFamily: selectedFont.family }}>{greeting || '새해 복 많이!'}</div>
+                <div className="photo-grid" style={{ gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))` }}>
+                  {Array.from({ length: 4 }, (_, index) => <div className={`photo-cell ${photos[index] ? 'has-photo' : ''}`} key={index}>{photos[index] ? <img src={photos[index]} alt={`촬영한 사진 ${index + 1}`} /> : <span>＋</span>}<small>0{index + 1}</small></div>)}
+                </div>
+                {frameStickers.map((sticker) => <button key={sticker.id} className="frame-sticker" style={{ left: `${sticker.x}%`, top: `${sticker.y}%`, color: sticker.color }} type="button" title="눌러서 스티커 삭제" aria-label="스티커 삭제" onClick={() => setFrameStickers((current) => current.filter((item) => item.id !== sticker.id))}>{sticker.glyph}</button>)}
+                <div className="frame-bottomline"><span>BYE 2026, HI 2027!</span></div>
+                <span className="frame-corner corner-tl">✳</span><span className="frame-corner corner-br">✦</span>
+              </div>
+            </div>
+            <div className="camera-card">
+              <div className="camera-view">
+                {cameraOn ? <video ref={videoRef} autoPlay playsInline muted aria-label="셀프 카메라 미리보기" /> : <div className="camera-placeholder"><span className="camera-icon">◎</span><b>카메라를 켜고<br />새해의 얼굴을 남겨요</b><small>촬영한 사진은 이 브라우저 안에서만 사용돼요.</small></div>}
+                <div className="camera-live-label"><i /> {cameraOn ? 'CAMERA READY' : 'PHOTO BOOTH'}</div>
+                {shotCountdown !== null && <div className="shot-countdown">{shotCountdown}</div>}
+                {cameraOn && <div className="shot-counter">{photos.length} / 4 SHOTS</div>}
+              </div>
+              <div className="camera-actions">
+                {photos.length >= 4 && !shooting ? <button className="shutter-button" type="button" onClick={() => void downloadPhotoStrip()}>사진 프레임 다운로드 <span>↓</span></button> : <button className="shutter-button" type="button" onClick={startPhotoSession} disabled={shooting}>{shooting ? '3초 간격으로 4컷 촬영 중…' : cameraOn ? '4컷 촬영 시작' : '카메라 켜고 시작하기'} <span>{shooting ? '…' : '●'}</span></button>}
+                {photos.length > 0 && <button className="retake-button" type="button" onClick={() => { setPhotos([]); setFrameStickers([]) }}>다시 찍기</button>}
+              </div>
+              {cameraError && <p className="camera-error" role="alert">{cameraError}</p>}
+              {photos.length > 0 && photos.length < 4 && <p className="shoot-hint">3초 간격으로 네 장을 촬영해요. {4 - photos.length}장 남았어요!</p>}
+              {photos.length > 0 && <div className="retake-list" aria-label="컷별 재촬영">{photos.map((photo, index) => <button type="button" key={`${index}-${photo.slice(-8)}`} onClick={() => retakePhoto(index)} disabled={!cameraOn || shotCountdown !== null} title={`${index + 1}번 사진 다시 찍기`}><img src={photo} alt={`${index + 1}번 컷`} /><span>↻ {index + 1}번 다시 찍기</span></button>)}</div>}
+            </div>
+            <div className="preview-note"><span>✳</span> 프레임 미리보기는 선택한 순간 바로 업데이트돼요.</div>
+          </div>
+        </div>
+      </section>
+
+      <footer className="footer"><div className="footer-stamp">HNY<br />2027</div><span>KEEP THE GOOD. LEAVE THE REST.</span><span>MADE WITH ♡ FOR YOUR NEW YEAR</span><button type="button" onClick={() => { setCelebrationMode(!celebrationMode); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>{celebrationMode ? 'COUNTDOWN MODE ↗' : 'CELEBRATE NOW ↗'}</button></footer>
+      <div className={`mode-toast ${celebrationMode ? 'visible' : ''}`} aria-live="polite"><span>✦</span> 2027 IS HERE — MAKE A MEMORY! <button type="button" onClick={() => document.getElementById('photobooth')?.scrollIntoView({ behavior: 'smooth' })}>포토부스 열기 ↗</button></div>
+      {countdownOpen && <div className={`countdown-studio ${cameraOn ? 'camera-active' : ''}`} role="dialog" aria-modal="true" aria-label="새해 카운트다운 스튜디오">
+        {cameraOn && <video ref={countdownVideoRef} className="studio-live-video" autoPlay playsInline muted aria-label="카운트다운 카메라 미리보기" />}
+        <div className="studio-vignette" />
+        <button className="studio-close" type="button" onClick={() => { setCountdownOpen(false); if (recorderRef.current?.state === 'recording') recorderRef.current.stop() }} aria-label="카운트다운 닫기">×</button>
+        <div className="studio-frame">
+          <div className="studio-frame-edge" aria-hidden="true" />
+          <div className="studio-frame-top"><span>HAPPY NEW YEAR CLUB</span><span><i /> SEOUL · 2027</span></div>
+          <div className="studio-content"><span className="studio-kicker"><i /> {cameraOn ? 'YOUR CAMERA IS LIVE' : 'READY WHEN YOU ARE'}</span><p className="studio-overline">THE MOMENT WE’VE BEEN WAITING FOR</p><h2>안녕, 2027<span>!</span></h2><div className="studio-clock"><TimeUnit value={days} label="DAYS" /><b>:</b><TimeUnit value={hours} label="HRS" /><b>:</b><TimeUnit value={minutes} label="MIN" /><b>:</b><TimeUnit value={seconds} label="SEC" /></div><p className="studio-caption">소중한 사람들과 화면을 켜고 새해를 맞이해요.</p>{!cameraOn && <div className="studio-camera-controls"><button type="button" onClick={() => void startCamera()}>◎ 카메라 켜고 함께 카운트다운</button><small>카메라는 이 기기에서만 사용돼요.</small>{cameraError && <small className="recording-error" role="alert">{cameraError}</small>}</div>}<div className="studio-record-controls"><button type="button" onClick={isRecording ? stopScreenRecording : () => void startScreenRecording()} className={isRecording ? 'recording' : ''}><i />{isRecording ? '녹화 멈추고 영상 저장' : '이 화면 녹화하기'}</button><small>{isRecording ? '녹화 중 · 멈추면 WEBM 영상이 저장돼요' : '화면 공유에서 현재 탭을 선택해 주세요.'}</small></div>{recordingError && <p className="recording-error" role="alert">{recordingError}</p>}</div>
+          <div className="studio-frame-bottom"><span>MAKE A WISH · KEEP THIS MOMENT</span><span>✳ 01 / 01</span></div>
+        </div>
+        <div className="studio-marquee">✳ MAKE A WISH　✳ HELLO 2027　✳ MAKE A WISH　✳ HELLO 2027　✳ MAKE A WISH　✳ HELLO 2027</div>
+      </div>}
+    </main>
+  )
+}
+
+function TimeUnit({ value, label }: { value: number; label: string }) {
+  return <div className="time-unit"><span>{String(value).padStart(2, '0')}</span><small>{label}</small></div>
+}
+
+function loadImage(src: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = reject
+    image.src = src
+  })
+}
+
+function inlineComputedTree(source: Element, target: Element) {
+  const styles = getComputedStyle(source)
+  for (const property of styles) (target as HTMLElement | SVGElement).style.setProperty(property, styles.getPropertyValue(property), styles.getPropertyPriority(property))
+  if (source.classList.contains('photo-cell') && styles.position === 'relative' && getComputedStyle(source, '::after').content !== 'none') {
+    const afterStyle = getComputedStyle(source, '::after')
+    const dottedBorder = document.createElement('span')
+    dottedBorder.setAttribute('aria-hidden', 'true')
+    dottedBorder.style.cssText = `position:absolute;z-index:3;inset:1px;border:1px dotted currentColor;opacity:.82;transform:${afterStyle.transform};pointer-events:none;`
+    target.appendChild(dottedBorder)
+  }
+  const sourceChildren = Array.from(source.children)
+  const targetChildren = Array.from(target.children)
+  sourceChildren.forEach((child, index) => {
+    const targetChild = targetChildren[index]
+    if (targetChild) inlineComputedTree(child, targetChild)
+  })
+}
+
+export default App
