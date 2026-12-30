@@ -91,20 +91,19 @@ function App() {
   const [shooting, setShooting] = useState(false)
   const [shotCountdown, setShotCountdown] = useState<number | null>(null)
   const [secondsLeft, setSecondsLeft] = useState(getTimeLeft)
+  const [now, setNow] = useState(() => Date.now())
+  const [testCountdownEndsAt, setTestCountdownEndsAt] = useState<number | null>(null)
+  const [newYearCelebrated, setNewYearCelebrated] = useState(getTimeLeft() === 0)
   const [celebrationMode, setCelebrationMode] = useState(getTimeLeft() === 0)
   const [cameraError, setCameraError] = useState('')
   const [downloadingPhotos, setDownloadingPhotos] = useState(false)
   const [countdownOpen, setCountdownOpen] = useState(false)
-  const [isRecording, setIsRecording] = useState(false)
-  const [recordingError, setRecordingError] = useState('')
+  const [openingCountdown, setOpeningCountdown] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const countdownVideoRef = useRef<HTMLVideoElement>(null)
   const photoFrameRef = useRef<HTMLDivElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const shootTimerRef = useRef<number | undefined>(undefined)
-  const recorderRef = useRef<MediaRecorder | null>(null)
-  const recordingStreamRef = useRef<MediaStream | null>(null)
-  const recordingChunksRef = useRef<Blob[]>([])
   const layout = layouts.find((item) => item.id === layoutId) ?? layouts[1]
   const selectedPalette = palettes[paletteIndex]
   const selectedFont = fontStyles.find((font) => font.id === fontStyle) ?? fontStyles[0]
@@ -113,16 +112,21 @@ function App() {
 
   useEffect(() => {
     const timer = window.setInterval(() => {
+      const currentTime = Date.now()
+      setNow(currentTime)
       const left = getTimeLeft()
       setSecondsLeft(left)
-      if (left === 0) setCelebrationMode(true)
-    }, 1000)
+      const displayedLeft = testCountdownEndsAt === null ? left : Math.max(0, testCountdownEndsAt - currentTime)
+      if (displayedLeft === 0 && !newYearCelebrated) {
+        setCelebrationMode(true)
+        setNewYearCelebrated(true)
+      }
+    }, countdownOpen ? 50 : 1000)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [countdownOpen, newYearCelebrated, testCountdownEndsAt])
 
   useEffect(() => () => {
     streamRef.current?.getTracks().forEach((track) => track.stop())
-    recordingStreamRef.current?.getTracks().forEach((track) => track.stop())
     if (shootTimerRef.current) window.clearInterval(shootTimerRef.current)
   }, [])
 
@@ -136,12 +140,7 @@ function App() {
     if (!countdownOpen) return
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setCountdownOpen(false)
-        if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
-      }
-    }
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setCountdownOpen(false) }
     window.addEventListener('keydown', closeOnEscape)
     return () => {
       document.body.style.overflow = previousOverflow
@@ -149,22 +148,43 @@ function App() {
     }
   }, [countdownOpen])
 
-  const days = Math.floor(secondsLeft / 86_400_000)
-  const hours = Math.floor((secondsLeft % 86_400_000) / 3_600_000)
-  const minutes = Math.floor((secondsLeft % 3_600_000) / 60_000)
-  const seconds = Math.floor((secondsLeft % 60_000) / 1000)
+  const effectiveMilliseconds = testCountdownEndsAt === null
+    ? secondsLeft
+    : Math.max(0, testCountdownEndsAt - now)
+  const days = Math.floor(effectiveMilliseconds / 86_400_000)
+  const hours = Math.floor((effectiveMilliseconds % 86_400_000) / 3_600_000)
+  const minutes = Math.floor((effectiveMilliseconds % 3_600_000) / 60_000)
+  const seconds = Math.floor((effectiveMilliseconds % 60_000) / 1000)
+  const milliseconds = Math.floor((effectiveMilliseconds % 1000) / 10)
+  const finalFiveSeconds = effectiveMilliseconds > 0 && effectiveMilliseconds <= 5000
+  const countdownFinished = effectiveMilliseconds === 0
 
   async function startCamera() {
     setCameraError('')
     try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('이 브라우저에서 카메라를 사용할 수 없어요.')
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })
       streamRef.current = stream
       if (videoRef.current) videoRef.current.srcObject = stream
       if (countdownVideoRef.current) countdownVideoRef.current.srcObject = stream
       setCameraOn(true)
+      return true
     } catch {
       setCameraError('카메라를 켤 수 없어요. 브라우저 권한을 확인해 주세요.')
+      return false
     }
+  }
+
+  async function openCountdown() {
+    setCameraError('')
+    if (cameraOn) {
+      setCountdownOpen(true)
+      return
+    }
+    setOpeningCountdown(true)
+    const cameraAllowed = await startCamera()
+    setOpeningCountdown(false)
+    if (cameraAllowed) setCountdownOpen(true)
   }
 
   function capturePhoto(replaceIndex?: number) {
@@ -199,59 +219,15 @@ function App() {
     }, 1000)
   }
 
-  async function startScreenRecording() {
-    setRecordingError('')
-    if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) {
-      setRecordingError('이 브라우저에서는 화면 녹화를 지원하지 않아요.')
-      return
+  async function startCountdownTest() {
+    if (!cameraOn) {
+      const cameraAllowed = await startCamera()
+      if (!cameraAllowed) return
     }
-    try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
-      recordingStreamRef.current = stream
-      recordingChunksRef.current = []
-      const supportedMimeType = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4']
-        .find((mimeType) => MediaRecorder.isTypeSupported(mimeType))
-      if (!supportedMimeType) throw new Error('이 브라우저에서 지원하는 녹화 형식을 찾을 수 없어요.')
-      const recorder = new MediaRecorder(stream, { mimeType: supportedMimeType })
-      recorderRef.current = recorder
-      recorder.ondataavailable = (event) => { if (event.data.size > 0) recordingChunksRef.current.push(event.data) }
-      recorder.onerror = () => {
-        setRecordingError('녹화 중 문제가 생겼어요. 화면 공유 권한과 브라우저 지원을 확인해 주세요.')
-        if (recorder.state !== 'inactive') recorder.stop()
-      }
-      recorder.onstop = () => {
-        const video = new Blob(recordingChunksRef.current, { type: recorder.mimeType || supportedMimeType })
-        if (video.size > 0) {
-          const url = URL.createObjectURL(video)
-          const link = document.createElement('a')
-          const extension = recorder.mimeType.includes('mp4') ? 'mp4' : 'webm'
-          link.href = url
-          link.download = addTimestampToFilename(`happy-2027-countdown.${extension}`)
-          document.body.appendChild(link)
-          link.click()
-          link.remove()
-          window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
-        } else {
-          setRecordingError('저장된 영상이 비어 있어요. 녹화를 조금 더 진행한 뒤 중지해 주세요.')
-        }
-        recordingStreamRef.current?.getTracks().forEach((track) => track.stop())
-        recordingStreamRef.current = null
-        setIsRecording(false)
-      }
-      const [track] = stream.getVideoTracks()
-      if (!track) throw new Error('화면 영상 트랙을 가져오지 못했어요.')
-      track.addEventListener('ended', () => recorder.state !== 'inactive' && recorder.stop(), { once: true })
-      recorder.start(500)
-      setIsRecording(true)
-    } catch (error) {
-      recordingStreamRef.current?.getTracks().forEach((track) => track.stop())
-      recordingStreamRef.current = null
-      setRecordingError(error instanceof Error && error.message !== 'Permission dismissed' ? error.message : '화면 공유가 취소됐어요. 녹화하려면 공유할 탭을 선택해 주세요.')
-    }
-  }
-
-  function stopScreenRecording() {
-    if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
+    setNewYearCelebrated(false)
+    setCelebrationMode(false)
+    setTestCountdownEndsAt(Date.now() + 5000)
+    setCountdownOpen(true)
   }
 
   function startPhotoSession() {
@@ -343,7 +319,7 @@ function App() {
         <div className="countdown-numbers">
           <TimeUnit value={days} label="DAYS" /><b>:</b><TimeUnit value={hours} label="HRS" /><b>:</b><TimeUnit value={minutes} label="MIN" /><b>:</b><TimeUnit value={seconds} label="SEC" />
         </div>
-        <div className="countdown-actions"><div className="countdown-footnote">2026 → 2027 <span>✳</span><br />새해 카운트다운은<br />움직이는 숫자로!</div><button className="countdown-open-button" type="button" onClick={() => setCountdownOpen(true)}>새해 카운트다운하기 <span>↗</span></button></div>
+        <div className="countdown-actions"><div className="countdown-footnote">2026 → 2027 <span>✳</span><br />카메라와 함께 새해를 맞이해요.</div><button className="countdown-open-button" type="button" onClick={() => void openCountdown()} disabled={openingCountdown}>{openingCountdown ? '카메라 확인 중…' : '새해 카운트다운하기'} <span>{openingCountdown ? '◌' : '↗'}</span></button>{cameraError && !countdownOpen && <p className="countdown-camera-error" role="alert">{cameraError}</p>}</div>
         <div className="countdown-tape" aria-hidden="true"><span>GOODBYE 2026 ✳ HELLO 2027 ✳ MAKE A WISH ✳ GOODBYE 2026 ✳ HELLO 2027 ✳ MAKE A WISH ✳</span></div>
       </section>
 
@@ -417,24 +393,165 @@ function App() {
 
       <footer className="footer"><div className="footer-stamp">HNY<br />2027</div><span>KEEP THE GOOD. LEAVE THE REST.</span><span>MADE WITH ♡ FOR YOUR NEW YEAR</span><button type="button" onClick={() => { setCelebrationMode(!celebrationMode); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>{celebrationMode ? 'COUNTDOWN MODE ↗' : 'CELEBRATE NOW ↗'}</button></footer>
       <div className={`mode-toast ${celebrationMode ? 'visible' : ''}`} aria-live="polite"><span>✦</span> 2027 IS HERE — MAKE A MEMORY! <button type="button" onClick={() => document.getElementById('photobooth')?.scrollIntoView({ behavior: 'smooth' })}>포토부스 열기 ↗</button></div>
-      {countdownOpen && <div className={`countdown-studio ${cameraOn ? 'camera-active' : ''}`} role="dialog" aria-modal="true" aria-label="새해 카운트다운 스튜디오">
+      {countdownOpen && <div className={`countdown-studio ${cameraOn ? 'camera-active' : ''} ${finalFiveSeconds ? 'final-five' : ''} ${countdownFinished ? 'countdown-finished' : ''}`} role="dialog" aria-modal="true" aria-label="새해 카운트다운 스튜디오">
         {cameraOn && <video ref={countdownVideoRef} className="studio-live-video" autoPlay playsInline muted aria-label="카운트다운 카메라 미리보기" />}
         <div className="studio-vignette" />
-        <button className="studio-close" type="button" onClick={() => { setCountdownOpen(false); if (recorderRef.current?.state === 'recording') recorderRef.current.stop() }} aria-label="카운트다운 닫기">×</button>
-        <div className="studio-frame">
+        <button className="studio-close" type="button" onClick={() => setCountdownOpen(false)} aria-label="카운트다운 닫기">×</button>
+        {countdownFinished ? <div className="celebration-stage" aria-live="assertive">
+          <FireworksCanvas />
+          <span className="celebration-kicker">THE WAIT IS OVER · SEOUL 00:00</span>
+          <h2>HAPPY <span>2027</span></h2>
+          <p>새해 복 많이 받으세요</p>
+        </div> : <div className="studio-frame">
           <div className="studio-frame-edge" aria-hidden="true" />
           <div className="studio-frame-top"><span>HAPPY NEW YEAR CLUB</span><span><i /> SEOUL · 2027</span></div>
-          <div className="studio-content"><span className="studio-kicker"><i /> {cameraOn ? 'YOUR CAMERA IS LIVE' : 'READY WHEN YOU ARE'}</span><p className="studio-overline">THE MOMENT WE’VE BEEN WAITING FOR</p><h2>안녕, 2027<span>!</span></h2><div className="studio-clock"><TimeUnit value={days} label="DAYS" /><b>:</b><TimeUnit value={hours} label="HRS" /><b>:</b><TimeUnit value={minutes} label="MIN" /><b>:</b><TimeUnit value={seconds} label="SEC" /></div><p className="studio-caption">소중한 사람들과 화면을 켜고 새해를 맞이해요.</p>{!cameraOn && <div className="studio-camera-controls"><button type="button" onClick={() => void startCamera()}>◎ 카메라 켜고 함께 카운트다운</button><small>카메라는 이 기기에서만 사용돼요.</small>{cameraError && <small className="recording-error" role="alert">{cameraError}</small>}</div>}<div className="studio-record-controls"><button type="button" onClick={isRecording ? stopScreenRecording : () => void startScreenRecording()} className={isRecording ? 'recording' : ''}><i />{isRecording ? '녹화 멈추고 영상 저장' : '이 화면 녹화하기'}</button><small>{isRecording ? '녹화 중 · 멈추면 WEBM 영상이 저장돼요' : '화면 공유에서 현재 탭을 선택해 주세요.'}</small></div>{recordingError && <p className="recording-error" role="alert">{recordingError}</p>}</div>
+          <div className="studio-content"><span className="studio-kicker"><i /> YOUR CAMERA IS LIVE</span><p className="studio-overline">THE MOMENT WE’VE BEEN WAITING FOR</p><h2>안녕, 2027<span>!</span></h2><div className="studio-clock"><TimeUnit value={hours} label="HRS" /><b>:</b><TimeUnit value={minutes} label="MIN" /><b>:</b><TimeUnit value={seconds} label="SEC" /><b className="millisecond-dot">.</b><TimeUnit value={milliseconds} label="MS" /></div><p className="studio-caption">소중한 사람들과 화면을 켜고 새해를 맞이해요.</p></div>
           <div className="studio-frame-bottom"><span>MAKE A WISH · KEEP THIS MOMENT</span><span>✳ 01 / 01</span></div>
-        </div>
+        </div>}
         <div className="studio-marquee">✳ MAKE A WISH　✳ HELLO 2027　✳ MAKE A WISH　✳ HELLO 2027　✳ MAKE A WISH　✳ HELLO 2027</div>
+        <button className="countdown-test-button" type="button" onClick={startCountdownTest}>5초 전 테스트 ↻</button>
       </div>}
     </main>
   )
 }
 
-function TimeUnit({ value, label }: { value: number; label: string }) {
-  return <div className="time-unit"><span>{String(value).padStart(2, '0')}</span><small>{label}</small></div>
+function TimeUnit({ value, label, digits = 2 }: { value: number; label: string; digits?: number }) {
+  return <div className="time-unit"><span>{String(value).padStart(digits, '0')}</span><small>{label}</small></div>
+}
+
+function FireworksCanvas() {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const context = canvas?.getContext('2d')
+    if (!canvas || !context) return
+
+    type Particle = { x: number; y: number; vx: number; vy: number; life: number; maxLife: number; hue: number; size: number; gravity: number; drag: number }
+    type Rocket = { x: number; y: number; targetY: number; speed: number; hue: number; trail: { x: number; y: number }[] }
+    const particles: Particle[] = []
+    const rockets: Rocket[] = []
+    const confetti: Particle[] = []
+    let animationFrame = 0
+    let lastLaunch = 0
+    let lastFrame = 0
+    let width = 0
+    let height = 0
+    let pixelRatio = 1
+
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect()
+      pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5)
+      width = rect.width
+      height = rect.height
+      canvas.width = Math.round(width * pixelRatio)
+      canvas.height = Math.round(height * pixelRatio)
+      context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
+    }
+    const burst = (x: number, y: number, hue: number) => {
+      const count = 38 + Math.floor(Math.random() * 18)
+      for (let index = 0; index < count; index += 1) {
+        const angle = Math.random() * Math.PI * 2
+        const speed = 1.1 + Math.random() * 5.2
+        particles.push({
+          x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+          life: 52 + Math.random() * 38, maxLife: 90, hue: hue + (Math.random() * 34 - 17),
+          size: 1.1 + Math.random() * 2.3, gravity: .035 + Math.random() * .035, drag: .982,
+        })
+      }
+      for (let index = 0; index < 10; index += 1) {
+        const angle = (index / 10) * Math.PI * 2
+        particles.push({ x, y, vx: Math.cos(angle) * (2.1 + Math.random()), vy: Math.sin(angle) * (2.1 + Math.random()), life: 38, maxLife: 38, hue: hue + 42, size: 1.2, gravity: .02, drag: .99 })
+      }
+    }
+
+    resize()
+    window.addEventListener('resize', resize)
+    for (let index = 0; index < 64; index += 1) {
+      confetti.push({ x: Math.random() * width, y: Math.random() * height, vx: (Math.random() - .5) * .8, vy: 1 + Math.random() * 2.4, life: Infinity, maxLife: 1, hue: Math.random() * 360, size: 2 + Math.random() * 4, gravity: .01, drag: .998 })
+    }
+
+    const animate = (time: number) => {
+      if (time - lastFrame < 33) {
+        animationFrame = window.requestAnimationFrame(animate)
+        return
+      }
+      lastFrame = time
+      context.clearRect(0, 0, width, height)
+      if (time - lastLaunch > 470) {
+        lastLaunch = time
+        const x = width * (.12 + Math.random() * .76)
+        rockets.push({ x, y: height + 12, targetY: height * (.13 + Math.random() * .48), speed: 5.8 + Math.random() * 2.1, hue: Math.random() * 360, trail: [] })
+        if (Math.random() > .58) {
+          const secondX = width * (.15 + Math.random() * .7)
+          rockets.push({ x: secondX, y: height + 12, targetY: height * (.17 + Math.random() * .4), speed: 6 + Math.random() * 2, hue: Math.random() * 360, trail: [] })
+        }
+      }
+
+      for (let index = rockets.length - 1; index >= 0; index -= 1) {
+        const rocket = rockets[index]
+        rocket.trail.push({ x: rocket.x, y: rocket.y })
+        if (rocket.trail.length > 9) rocket.trail.shift()
+        rocket.y -= rocket.speed
+        context.beginPath()
+        rocket.trail.forEach((point, trailIndex) => {
+          if (trailIndex === 0) context.moveTo(point.x, point.y)
+          else context.lineTo(point.x, point.y)
+        })
+        context.strokeStyle = `hsla(${rocket.hue}, 95%, 73%, .55)`
+        context.lineWidth = 2
+        context.stroke()
+        context.beginPath()
+        context.arc(rocket.x, rocket.y, 2.3, 0, Math.PI * 2)
+        context.fillStyle = '#fff8dd'
+        context.shadowBlur = 12
+        context.shadowColor = `hsl(${rocket.hue}, 100%, 70%)`
+        context.fill()
+        context.shadowBlur = 0
+        if (rocket.y <= rocket.targetY) {
+          burst(rocket.x, rocket.y, rocket.hue)
+          rockets.splice(index, 1)
+        }
+      }
+
+      for (let index = particles.length - 1; index >= 0; index -= 1) {
+        const particle = particles[index]
+        particle.x += particle.vx
+        particle.y += particle.vy
+        particle.vx *= particle.drag
+        particle.vy = particle.vy * particle.drag + particle.gravity
+        particle.life -= 1
+        const alpha = Math.max(0, particle.life / particle.maxLife)
+        context.globalAlpha = alpha
+        context.fillStyle = `hsl(${particle.hue}, 100%, ${58 + alpha * 28}%)`
+        context.beginPath()
+        context.arc(particle.x, particle.y, particle.size * alpha, 0, Math.PI * 2)
+        context.fill()
+        if (particle.life <= 0) particles.splice(index, 1)
+      }
+      context.globalAlpha = 1
+
+      confetti.forEach((piece, index) => {
+        piece.x += piece.vx + Math.sin(time / 650 + index) * .45
+        piece.y += piece.vy
+        if (piece.y > height + 10) { piece.y = -10; piece.x = Math.random() * width }
+        context.save()
+        context.translate(piece.x, piece.y)
+        context.rotate(time / 700 + index)
+        context.fillStyle = `hsla(${piece.hue}, 82%, 69%, .86)`
+        context.fillRect(-piece.size / 2, -piece.size, piece.size, piece.size * 1.8)
+        context.restore()
+      })
+      animationFrame = window.requestAnimationFrame(animate)
+    }
+    animationFrame = window.requestAnimationFrame(animate)
+    return () => {
+      window.cancelAnimationFrame(animationFrame)
+      window.removeEventListener('resize', resize)
+    }
+  }, [])
+
+  return <canvas ref={canvasRef} className="fireworks-canvas" aria-hidden="true" />
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement) {

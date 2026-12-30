@@ -280,6 +280,8 @@
 .countdown-actions { display: flex; align-items: center; gap: 24px; }
 .countdown-open-button { border: 1px solid #d9dfc4; border-radius: 999px; padding: 13px 17px; background: transparent; color: #f6f3ec; font-size: 11px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background .2s, color .2s; }
 .countdown-open-button:hover { background: #d9dfa9; color: #292e2b; }
+.countdown-open-button:disabled { opacity: .7; cursor: progress; }
+.countdown-camera-error { position: absolute; right: 0; bottom: -27px; margin: 0; color: #c85f5f; font-size: 10px; white-space: nowrap; }
 .countdown-open-button span { margin-left: 14px; }
 .booth-section { padding-top: 66px; background-color: #f6f3ec; background-image: radial-gradient(#dedbd1 .65px, transparent .65px); }
 .section-heading h2 { font-size: 50px; letter-spacing: -1.8px; }
@@ -423,7 +425,7 @@
 
 .countdown-studio { isolation: isolate; background: #222622; }
 .studio-live-video, .studio-vignette { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; }
-.studio-live-video { object-fit: cover; transform: scaleX(-1); filter: saturate(.72) brightness(.66); }
+.studio-live-video { object-fit: cover; transform: scaleX(-1); filter: saturate(.78) brightness(.72); }
 .studio-vignette { z-index: -1; background: radial-gradient(ellipse at center, rgba(28, 32, 29, .38), rgba(22, 25, 23, .79) 82%); }
 .countdown-studio.camera-active .studio-vignette { background: linear-gradient(180deg, rgba(23, 27, 24, .45), rgba(23, 27, 24, .18) 30%, rgba(23, 27, 24, .32) 70%, rgba(23, 27, 24, .6)); }
 .studio-frame {
@@ -505,6 +507,77 @@
   .studio-clock { margin: 12px auto 7px; }
   .studio-camera-controls { margin-top: 8px; }
   .studio-record-controls { margin-top: 9px; }
+}
+
+/* Live countdown finale */
+.studio-live-video { filter: saturate(.82) brightness(.76) blur(.15px); }
+.countdown-studio.camera-active .studio-vignette { backdrop-filter: blur(.45px); }
+.studio-clock { align-items: baseline; gap: clamp(7px, 2.2vw, 21px); }
+.studio-clock .time-unit:last-child > span { min-width: clamp(54px, 7vw, 86px); font-size: clamp(25px, 4vw, 46px); color: #dce5c6; }
+.studio-clock .time-unit:last-child small { color: #dce5c6; }
+.studio-clock > .millisecond-dot { margin-inline: -8px; font-size: clamp(18px, 3vw, 30px); }
+.countdown-test-button {
+  position: absolute;
+  z-index: 5;
+  right: 20px;
+  bottom: 3px;
+  padding: 10px 14px;
+  border: 1px solid rgba(246, 243, 236, .48);
+  border-radius: 999px;
+  background: rgba(36, 41, 37, .7);
+  color: #f6f3ec;
+  font-size: 10px;
+  cursor: pointer;
+  backdrop-filter: blur(3px);
+}
+.countdown-test-button:hover { background: rgba(65, 75, 65, .88); }
+.countdown-studio .studio-marquee { padding-right: 190px; }
+.countdown-studio.final-five .studio-frame { animation: countdown-heartbeat .92s ease-in-out infinite; }
+.countdown-studio.final-five .studio-live-video { animation: countdown-camera-float 2.8s ease-in-out infinite; }
+.countdown-studio.final-five .studio-clock .time-unit > span { color: #f4c3a6; text-shadow: 0 0 24px rgba(245, 163, 132, .5); }
+.countdown-studio.countdown-finished .studio-vignette { background: rgba(22, 25, 23, .16); }
+.celebration-stage {
+  position: relative;
+  z-index: 1;
+  width: min(940px, calc(100vw - 42px));
+  min-height: min(68vh, 570px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  overflow: hidden;
+  text-align: center;
+  animation: celebration-pop .8s cubic-bezier(.16, 1.3, .35, 1) both;
+}
+.fireworks-canvas { position: absolute; z-index: 0; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.celebration-kicker { color: #e6e9ce; font: 11px var(--mono); letter-spacing: 3px; }
+.celebration-stage h2 { position: relative; z-index: 2; margin: 0; color: #fffaf0; font: 700 clamp(58px, 12vw, 142px)/.95 'Space Grotesk', sans-serif; letter-spacing: -.075em; text-shadow: 0 0 25px rgba(255, 227, 155, .6), 0 7px 42px rgba(236, 113, 166, .35); animation: celebration-title-glow 2.2s ease-in-out infinite alternate; }
+.celebration-stage h2 span { display: block; margin-top: .03em; color: #f5d477; font-size: 1.32em; letter-spacing: -.06em; }
+.celebration-stage p { position: relative; z-index: 2; margin: 6px 0 0; color: #fff3dc; font: 400 clamp(23px, 4.5vw, 43px) var(--round); text-shadow: 0 2px 18px rgba(255, 220, 159, .4); }
+@keyframes countdown-heartbeat {
+  0%, 100% { transform: translateY(0) scale(1) rotate(-.25deg); }
+  12% { transform: translateY(-2px) scale(1.025) rotate(.25deg); }
+  24% { transform: translateY(0) scale(1) rotate(-.15deg); }
+  38% { transform: translateY(-1px) scale(1.014) rotate(.15deg); }
+  55% { transform: translateY(0) scale(1) rotate(0); }
+}
+@keyframes countdown-camera-float { 0%, 100% { transform: scaleX(-1) scale(1); } 50% { transform: scaleX(-1) scale(1.035) translateY(-5px); } }
+@keyframes celebration-pop { from { opacity: 0; transform: scale(.78) translateY(24px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+@keyframes celebration-title-glow { from { filter: brightness(1); transform: scale(1); } to { filter: brightness(1.14); transform: scale(1.025); } }
+@media (max-width: 680px) {
+  .countdown-test-button { right: 12px; bottom: 3px; padding: 8px 11px; font-size: 9px; }
+  .countdown-studio .studio-marquee { padding-right: 154px; }
+  .studio-clock { gap: 6px; }
+  .studio-clock .time-unit > span { min-width: 38px; }
+  .studio-clock .time-unit:last-child > span { min-width: 42px; font-size: clamp(21px, 6vw, 30px); }
+  .studio-clock > .millisecond-dot { margin-inline: -5px; }
+  .celebration-stage { min-height: 62vh; gap: 12px; }
+  .celebration-stage h2 { letter-spacing: -2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .countdown-studio.final-five .studio-frame, .countdown-studio.final-five .studio-live-video,
+  .celebration-stage, .celebration-stage h2 { animation-duration: .01ms !important; }
 }
 
 .custom-greeting-label {
