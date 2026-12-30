@@ -95,11 +95,13 @@ function App() {
   const [celebrationMode, setCelebrationMode] = useState(getTimeLeft() === 0)
   const [cameraError, setCameraError] = useState('')
   const [downloadingPhotos, setDownloadingPhotos] = useState(false)
+  const [previewVisible, setPreviewVisible] = useState(false)
   const [countdownOpen, setCountdownOpen] = useState(false)
   const [openingCountdown, setOpeningCountdown] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const countdownVideoRef = useRef<HTMLVideoElement>(null)
   const photoFrameRef = useRef<HTMLDivElement>(null)
+  const previewColumnRef = useRef<HTMLDivElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const shootTimerRef = useRef<number | undefined>(undefined)
   const layout = layouts.find((item) => item.id === layoutId) ?? layouts[1]
@@ -130,6 +132,16 @@ function App() {
     if (videoRef.current) videoRef.current.srcObject = streamRef.current
     if (countdownVideoRef.current) countdownVideoRef.current.srcObject = streamRef.current
   }, [cameraOn, countdownOpen])
+
+  useEffect(() => {
+    const preview = previewColumnRef.current
+    if (!preview) return
+    const observer = new IntersectionObserver(([entry]) => setPreviewVisible(entry.isIntersecting), {
+      threshold: 0.2,
+    })
+    observer.observe(preview)
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(() => {
     if (!countdownOpen) return
@@ -236,16 +248,27 @@ function App() {
     }, 1000)
   }
 
-  async function downloadPhotoStrip() {
+  async function savePhotoFrame() {
     const frame = photoFrameRef.current
-    if (!frame || photos.length < 4) return
+    if (!frame || photos.length < 4 || downloadingPhotos) return
     setDownloadingPhotos(true)
     try {
       const canvas = await renderPhotoFrame(frame, 4)
       const frameBlob = await canvasToBlob(canvas)
-      downloadBlob(frameBlob, 'happy-2027-photo-frame.png')
+      const filename = addTimestampToFilename('happy-2027-photo-frame.png')
+      const file = new File([frameBlob], filename, { type: 'image/png' })
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: 'HAPPY 2027 포토 프레임' })
+        } catch (error) {
+          if (error instanceof DOMException && error.name === 'AbortError') return
+          downloadBlob(frameBlob, 'happy-2027-photo-frame.png')
+        }
+      } else {
+        downloadBlob(frameBlob, 'happy-2027-photo-frame.png')
+      }
     } catch {
-      setCameraError('네컷 프레임 저장에 실패했어요. 다시 시도해 주세요.')
+      setCameraError('프레임 저장에 실패했어요. 다시 시도해 주세요.')
     } finally {
       setDownloadingPhotos(false)
     }
@@ -338,8 +361,8 @@ function App() {
             </div>
           </div>
 
-          <div className="preview-column">
-            <div className="preview-header"><span><i className="preview-dot" /> FRAME PREVIEW</span><span>NO. 2027 — 01</span></div>
+          <div className="preview-column" id="photobooth-preview" ref={previewColumnRef}>
+            <div className="preview-header"><span><i className="preview-dot" /> FRAME PREVIEW</span><div className="preview-header-actions"><span>NO. 2027 — 01</span><button className="preview-download-button" type="button" onClick={() => void savePhotoFrame()} disabled={photos.length < 4 || downloadingPhotos} aria-label="네컷 프레임 이미지 저장">{downloadingPhotos ? '저장 중…' : '프레임 저장'} <span>{downloadingPhotos ? '◌' : '↓'}</span></button></div></div>
             <div className="frame-stage">
               <div ref={photoFrameRef} className={`photo-frame pattern-${pattern} layout-${layoutId}`} style={{ backgroundColor: selectedPalette.color, color: selectedPalette.ink }}>
                 <div className="frame-topline">{pattern === 'doodle' ? 'NEW YEAR CLUB' : '✳ NEW YEAR CLUB ✳'}</div>
@@ -360,7 +383,6 @@ function App() {
               </div>
               <div className="camera-actions">
                 {photos.length >= 4 && !shooting ? <>
-                  <button className="shutter-button" type="button" onClick={() => void downloadPhotoStrip()} disabled={downloadingPhotos}>네컷 프레임 다운로드 <span>↓</span></button>
                   <button className="original-download-button" type="button" onClick={() => void downloadOriginalPhotos()} disabled={downloadingPhotos}>원본 4장 다운로드 <span>↓</span></button>
                 </> : <button className="shutter-button" type="button" onClick={startPhotoSession} disabled={shooting}>{shooting ? '3초 간격으로 4컷 촬영 중…' : cameraOn ? '4컷 촬영 시작' : '카메라 켜고 시작하기'} <span>{shooting ? '…' : '●'}</span></button>}
                 {photos.length > 0 && <button className="retake-button" type="button" onClick={() => setPhotos([])}>다시 찍기</button>}
@@ -375,6 +397,7 @@ function App() {
       </section>
 
       <footer className="footer"><div className="footer-stamp">HNY<br />2027</div><span>KEEP THE GOOD. LEAVE THE REST.</span><span>MADE WITH ♡ FOR YOUR NEW YEAR</span><button type="button" onClick={() => { setCelebrationMode(!celebrationMode); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>{celebrationMode ? 'COUNTDOWN MODE ↗' : 'CELEBRATE NOW ↗'}</button></footer>
+      {!previewVisible && <button className="mobile-preview-jump" type="button" onClick={() => document.getElementById('photobooth-preview')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>프리뷰 보러가기 <span>↑</span></button>}
       <div className={`mode-toast ${celebrationMode ? 'visible' : ''}`} aria-live="polite"><span>✦</span> 2027 IS HERE — MAKE A MEMORY! <button type="button" onClick={() => document.getElementById('photobooth')?.scrollIntoView({ behavior: 'smooth' })}>포토부스 열기 ↗</button></div>
       {countdownOpen && <div className={`countdown-studio ${cameraOn ? 'camera-active' : ''} ${finalFiveSeconds ? 'final-five' : ''} ${countdownFinished ? 'countdown-finished' : ''}`} role="dialog" aria-modal="true" aria-label="새해 카운트다운 스튜디오">
         {cameraOn && <video ref={countdownVideoRef} className="studio-live-video" autoPlay playsInline muted aria-label="카운트다운 카메라 미리보기" />}

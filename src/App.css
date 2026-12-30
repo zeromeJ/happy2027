@@ -103,6 +103,11 @@
 .preview-column { background: #fffdf7; border: 1px solid #e8ddca; box-shadow: 3px 3px 0 rgba(79,54,37,.06); padding: 15px; border-radius: 6px; }
 .preview-header { display: flex; justify-content: space-between; align-items: center; color: #8a8072; font: 9px var(--mono); letter-spacing: .55px; padding: 0 2px 13px; border-bottom: 1px solid #eee6d9; }
 .preview-header > span:first-child { color: #302921; }
+.preview-header-actions { display: flex; align-items: center; gap: 12px; }
+.preview-download-button { display: inline-flex; align-items: center; gap: 7px; padding: 8px 11px; border: 1px solid #cbd4c8; border-radius: 999px; background: #e8eee3; color: #344237; font: 600 9px var(--mono); letter-spacing: .15px; cursor: pointer; transition: background .18s, transform .18s; }
+.preview-download-button:hover:not(:disabled) { background: #dce5d5; transform: translateY(-1px); }
+.preview-download-button:disabled { opacity: .48; cursor: not-allowed; }
+.mobile-preview-jump { display: none; }
 .preview-dot { width: 6px; height: 6px; background: #38a47d; margin-right: 5px; }
 .frame-stage { min-height: 340px; padding: 24px 12px; display: grid; place-items: center; background: #f8f2e7; background-image: radial-gradient(#e2d7c7 .8px, transparent .9px); background-size: 12px 12px; }
 .photo-frame { width: min(100%, 245px); min-height: 0; padding: 5% 6%; display: flex; flex-direction: column; position: relative; border: 2px solid currentColor; box-shadow: 5px 5px 0 rgba(40,32,24,.85); transition: width .25s, aspect-ratio .25s, background-color .2s; overflow: hidden; }
@@ -211,6 +216,30 @@
   .booth-grid { display: flex; flex-direction: column-reverse; }
   .preview-column, .controls-column { width: 100%; }
   .preview-column { padding: 11px; }
+  .preview-header { align-items: center; padding-bottom: 10px; }
+  .preview-header-actions { gap: 7px; }
+  .preview-header-actions > span { display: none; }
+  .preview-download-button { min-height: 34px; padding-inline: 10px; font-size: 9px; }
+  .mobile-preview-jump {
+    position: fixed;
+    z-index: 8;
+    right: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 43px;
+    padding: 0 15px;
+    border: 1px solid #354138;
+    border-radius: 999px;
+    background: #dce5c6;
+    color: #29332c;
+    box-shadow: 0 5px 18px rgba(34, 39, 34, .18);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .mobile-preview-jump span { font-size: 15px; line-height: 1; }
   .frame-stage { min-height: 325px; }
   .photo-frame { width: min(68%, 230px); }
   .photo-frame.layout-strip-horizontal { width: min(100%, 390px); }
