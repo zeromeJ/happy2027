@@ -95,6 +95,9 @@ function App() {
   const [celebrationMode, setCelebrationMode] = useState(getTimeLeft() === 0)
   const [cameraError, setCameraError] = useState('')
   const [downloadingPhotos, setDownloadingPhotos] = useState(false)
+  const [mobileSave] = useState(isMobileDevice)
+  const [preparedFrame, setPreparedFrame] = useState<{ photos: string[]; signature: string; blob: Blob } | null>(null)
+  const [framePreparationFailed, setFramePreparationFailed] = useState(false)
   const [previewVisible, setPreviewVisible] = useState(false)
   const [countdownOpen, setCountdownOpen] = useState(false)
   const [openingCountdown, setOpeningCountdown] = useState(false)
@@ -109,6 +112,55 @@ function App() {
   const selectedFont = fontStyles.find((font) => font.id === fontStyle) ?? fontStyles[0]
   const [photoRatioWidth, photoRatioHeight] = layout.ratio.split('/').map(Number)
   const photoGridRatio = `${photoRatioWidth * layout.cols} / ${photoRatioHeight * layout.rows}`
+  const frameSignature = JSON.stringify([layoutId, pattern, paletteIndex, greeting, fontStyle])
+  const mobileFrameReady = preparedFrame?.photos === photos && preparedFrame.signature === frameSignature
+  const preparingMobileFrame = mobileSave && photos.length === 4 && !mobileFrameReady && !framePreparationFailed
+
+  // Prepare the current design before the user taps Save: iOS/Android sharing
+  // requires a user gesture, which asynchronous canvas export can otherwise lose.
+  useEffect(() => {
+    setPreparedFrame(null)
+    setFramePreparationFailed(false)
+    const frame = photoFrameRef.current
+    if (!mobileSave || photos.length !== 4 || !frame) return
+    let disposed = false
+    let generation = 0
+    let timer: number | undefined
+
+    const prepare = () => {
+      const version = ++generation
+      setPreparedFrame(null)
+      setFramePreparationFailed(false)
+      if (timer !== undefined) window.clearTimeout(timer)
+      timer = window.setTimeout(async () => {
+        try {
+          const images = Array.from(frame.querySelectorAll('img'))
+          await Promise.all(images.map(async (image) => {
+            if (image.complete && image.naturalWidth > 0) return
+            await image.decode()
+          }))
+          const canvas = await renderPhotoFrame(frame, 4)
+          const blob = await canvasToBlob(canvas)
+          if (!disposed && version === generation) setPreparedFrame({ photos, signature: frameSignature, blob })
+        } catch {
+          if (!disposed && version === generation) {
+            setFramePreparationFailed(true)
+            setCameraError('저장용 이미지 준비에 실패했어요. 프레임 저장을 다시 눌러 주세요.')
+          }
+        }
+      }, 260)
+    }
+
+    prepare()
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(prepare) : null
+    observer?.observe(frame)
+    return () => {
+      disposed = true
+      observer?.disconnect()
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [mobileSave, photos, frameSignature])
+
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -250,23 +302,31 @@ function App() {
 
   async function savePhotoFrame() {
     const frame = photoFrameRef.current
-    if (!frame || photos.length < 4 || downloadingPhotos) return
+    if (!frame || photos.length < 4 || downloadingPhotos || preparingMobileFrame) return
     setDownloadingPhotos(true)
+    setCameraError('')
     try {
+      // On mobile the cached Blob is used without any await before navigator.share.
+      // Desktop always takes the ordinary download path, even if Web Share exists.
+      const filename = 'happy-2027-photo-frame.png'
+      if (mobileSave && mobileFrameReady && preparedFrame) {
+        const file = new File([preparedFrame.blob], addTimestampToFilename(filename), { type: 'image/png' })
+        if (await saveImagesOnMobile([file])) return
+        downloadBlob(preparedFrame.blob, filename)
+        setCameraError('사진 저장 메뉴를 열 수 없어 PNG 파일로 다운로드했어요.')
+        return
+      }
       const canvas = await renderPhotoFrame(frame, 4)
       const frameBlob = await canvasToBlob(canvas)
-      const filename = addTimestampToFilename('happy-2027-photo-frame.png')
-      const file = new File([frameBlob], filename, { type: 'image/png' })
-      if (navigator.share && navigator.canShare?.({ files: [file] })) {
-        try {
-          await navigator.share({ files: [file], title: 'HAPPY 2027 포토 프레임' })
-        } catch (error) {
-          if (error instanceof DOMException && error.name === 'AbortError') return
-          downloadBlob(frameBlob, 'happy-2027-photo-frame.png')
-        }
-      } else {
-        downloadBlob(frameBlob, 'happy-2027-photo-frame.png')
+      if (mobileSave) {
+        // If preparation failed, keep the regenerated image ready for the next
+        // tap rather than opening an expired share gesture on Safari.
+        setPreparedFrame({ photos, signature: frameSignature, blob: frameBlob })
+        setFramePreparationFailed(false)
+        setCameraError('사진이 준비됐어요. 프레임 저장을 한 번 더 눌러 주세요.')
+        return
       }
+      downloadBlob(frameBlob, filename)
     } catch {
       setCameraError('프레임 저장에 실패했어요. 다시 시도해 주세요.')
     } finally {
@@ -275,9 +335,19 @@ function App() {
   }
 
   async function downloadOriginalPhotos() {
-    if (photos.length < 4) return
+    if (photos.length < 4 || downloadingPhotos) return
     setDownloadingPhotos(true)
+    setCameraError('')
     try {
+      if (mobileSave) {
+        // Share four JPEG files themselves so the photo app can receive them.
+        // A ZIP is only a fallback when the mobile OS cannot share/show images.
+        const files = photos.map((photo, index) => dataUrlToPhotoFile(
+          photo, addTimestampToFilename(`original-photo-${String(index + 1).padStart(2, '0')}.jpg`)
+        ))
+        if (await saveImagesOnMobile(files)) return
+        setCameraError('사진 저장 메뉴를 열 수 없어 원본 ZIP 파일로 다운로드해요.')
+      }
       const zip = new JSZip()
       photos.forEach((photo, index) => {
         const base64 = photo.substring(photo.indexOf(',') + 1)
@@ -362,7 +432,7 @@ function App() {
           </div>
 
           <div className="preview-column" id="photobooth-preview" ref={previewColumnRef}>
-            <div className="preview-header"><span><i className="preview-dot" /> FRAME PREVIEW</span><div className="preview-header-actions"><span>NO. 2027 — 01</span><button className="preview-download-button" type="button" onClick={() => void savePhotoFrame()} disabled={photos.length < 4 || downloadingPhotos} aria-label="네컷 프레임 이미지 저장">{downloadingPhotos ? '저장 중…' : '프레임 저장'} <span>{downloadingPhotos ? '◌' : '↓'}</span></button></div></div>
+            <div className="preview-header"><span><i className="preview-dot" /> FRAME PREVIEW</span><div className="preview-header-actions"><span>NO. 2027 — 01</span><button className="preview-download-button" type="button" onClick={() => void savePhotoFrame()} disabled={photos.length < 4 || downloadingPhotos || preparingMobileFrame} aria-label="네컷 프레임 이미지 저장">{downloadingPhotos ? '저장 중…' : preparingMobileFrame ? '준비 중…' : '프레임 저장'} <span>{downloadingPhotos ? '◌' : '↓'}</span></button></div></div>
             <div className="frame-stage">
               <div ref={photoFrameRef} className={`photo-frame pattern-${pattern} layout-${layoutId}`} style={{ backgroundColor: selectedPalette.color, color: selectedPalette.ink }}>
                 <div className="frame-topline">{pattern === 'doodle' ? 'NEW YEAR CLUB' : '✳ NEW YEAR CLUB ✳'}</div>
@@ -383,7 +453,7 @@ function App() {
               </div>
               <div className="camera-actions">
                 {photos.length >= 4 && !shooting ? <>
-                  <button className="original-download-button" type="button" onClick={() => void downloadOriginalPhotos()} disabled={downloadingPhotos}>원본 4장 다운로드 <span>↓</span></button>
+                  <button className="original-download-button" type="button" onClick={() => void downloadOriginalPhotos()} disabled={downloadingPhotos}>{mobileSave ? '원본 4장 저장' : '원본 4장 다운로드'} <span>↓</span></button>
                 </> : <button className="shutter-button" type="button" onClick={startPhotoSession} disabled={shooting}>{shooting ? '3초 간격으로 4컷 촬영 중…' : cameraOn ? '4컷 촬영 시작' : '카메라 켜고 시작하기'} <span>{shooting ? '…' : '●'}</span></button>}
                 {photos.length > 0 && <button className="retake-button" type="button" onClick={() => setPhotos([])}>다시 찍기</button>}
               </div>
@@ -558,6 +628,84 @@ function FireworksCanvas() {
   return <canvas ref={canvasRef} className="fireworks-canvas" aria-hidden="true" />
 }
 
+function isMobileDevice() {
+  const phoneOrTablet = /Android|iPhone|iPad|iPod|Windows Phone|Mobile/i.test(navigator.userAgent)
+  const desktopModeIPad = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1
+  return phoneOrTablet || desktopModeIPad
+}
+
+function dataUrlToPhotoFile(dataUrl: string, filename: string) {
+  const separator = dataUrl.indexOf(',')
+  const mime = dataUrl.slice(5, separator).split(';')[0] || 'image/jpeg'
+  const binary = atob(dataUrl.slice(separator + 1))
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return new File([bytes], filename, { type: mime })
+}
+
+// Used only when native file sharing is not available. The user can long-press
+// a real image in the browser to select Save Image / Add to Photos.
+function openMobilePhotoPreview(files: File[]) {
+  const tab = window.open('', '_blank')
+  if (!tab) return false
+  const urls: string[] = []
+  try {
+    tab.opener = null
+    const doc = tab.document
+    doc.title = '사진 저장'
+    const viewport = doc.createElement('meta')
+    viewport.name = 'viewport'
+    viewport.content = 'width=device-width, initial-scale=1'
+    doc.head.appendChild(viewport)
+    doc.documentElement.lang = 'ko'
+    doc.body.style.cssText = 'margin:0;padding:20px;box-sizing:border-box;background:#f6f3ec;color:#313a34;font-family:system-ui,sans-serif;text-align:center'
+    const message = doc.createElement('p')
+    message.textContent = '사진을 길게 눌러 사진 저장 또는 이미지 저장을 선택해 주세요.'
+    message.style.cssText = 'font-size:14px;line-height:1.6;margin:0 0 20px'
+    doc.body.appendChild(message)
+    files.forEach((file, index) => {
+      const url = URL.createObjectURL(file)
+      urls.push(url)
+      const image = doc.createElement('img')
+      image.src = url
+      image.alt = `저장할 사진 ${index + 1}`
+      image.style.cssText = 'display:block;max-width:100%;max-height:75vh;margin:0 auto 10px;object-fit:contain'
+      doc.body.appendChild(image)
+      const download = doc.createElement('a')
+      download.href = url
+      download.download = file.name
+      download.textContent = '파일로 다운로드'
+      download.style.cssText = 'display:inline-block;margin:0 auto 24px;color:#313a34'
+      doc.body.appendChild(download)
+    })
+    const cleanup = window.setInterval(() => {
+      if (tab.closed) {
+        urls.forEach((url) => URL.revokeObjectURL(url))
+        window.clearInterval(cleanup)
+      }
+    }, 1000)
+    return true
+  } catch {
+    urls.forEach((url) => URL.revokeObjectURL(url))
+    tab.close()
+    return false
+  }
+}
+
+async function saveImagesOnMobile(files: File[]) {
+  try {
+    if (typeof navigator.share === 'function' && navigator.canShare?.({ files })) {
+      // Pass image files only (not title/text or a ZIP) to the native photo share sheet.
+      await navigator.share({ files })
+      return true
+    }
+  } catch (error) {
+    // Closing the system share sheet is intentional, not a download failure.
+    if (error instanceof DOMException && error.name === 'AbortError') return true
+  }
+  return openMobilePhotoPreview(files)
+}
+
 function canvasToBlob(canvas: HTMLCanvasElement) {
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('프레임 이미지 저장에 실패했어요.')), 'image/png')
@@ -593,6 +741,9 @@ function addTimestampToFilename(filename: string) {
 
 async function renderPhotoFrame(frame: HTMLDivElement, scale: number) {
   await document.fonts.ready
+  await Promise.all(Array.from(frame.querySelectorAll('img')).map(async (image) => {
+    if (!image.complete || !image.naturalWidth) await image.decode()
+  }))
   const bounds = frame.getBoundingClientRect()
   const canvas = document.createElement('canvas')
   canvas.width = Math.ceil(bounds.width * scale)
