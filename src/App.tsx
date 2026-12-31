@@ -111,7 +111,7 @@ function App() {
   const selectedPalette = palettes[paletteIndex]
   const selectedFont = fontStyles.find((font) => font.id === fontStyle) ?? fontStyles[0]
   const [photoRatioWidth, photoRatioHeight] = layout.ratio.split('/').map(Number)
-  const photoGridRatio = `${photoRatioWidth * layout.cols} / ${photoRatioHeight * layout.rows}`
+  const cameraPreviewMaxWidth = Math.round(340 * photoRatioWidth / photoRatioHeight)
   const frameSignature = JSON.stringify([layoutId, pattern, paletteIndex, greeting, fontStyle])
   const mobileFrameReady = preparedFrame?.photos === photos && preparedFrame.signature === frameSignature
   const preparingMobileFrame = mobileSave && photos.length === 4 && !mobileFrameReady && !framePreparationFailed
@@ -247,14 +247,28 @@ function App() {
   function capturePhoto(replaceIndex?: number) {
     const video = videoRef.current
     if (!video || video.readyState < 2) return
+    // Capture exactly the same center crop shown by the live view. Read the
+    // current DOM ratio rather than a stale timer closure when layouts change.
+    const [ratioWidth, ratioHeight] = (video.dataset.photoRatio || '4 / 3').split('/').map(Number)
+    const sourceWidth = video.videoWidth
+    const sourceHeight = video.videoHeight
+    if (!sourceWidth || !sourceHeight || !ratioWidth || !ratioHeight) return
+    const ratio = ratioWidth / ratioHeight
+    const cropWidth = Math.min(sourceWidth, sourceHeight * ratio)
+    const cropHeight = Math.min(sourceHeight, sourceWidth / ratio)
+    const cropX = (sourceWidth - cropWidth) / 2
+    const cropY = (sourceHeight - cropHeight) / 2
+    // Use exact integer multiples of the selected ratio, at native resolution.
+    const unit = Math.floor(Math.min(sourceWidth / ratioWidth, sourceHeight / ratioHeight))
+    if (unit < 1) return
     const canvas = document.createElement('canvas')
-    canvas.width = video.videoWidth
-    canvas.height = video.videoHeight
+    canvas.width = unit * ratioWidth
+    canvas.height = unit * ratioHeight
     const context = canvas.getContext('2d')
     if (!context) return
     context.translate(canvas.width, 0)
     context.scale(-1, 1)
-    context.drawImage(video, 0, 0, canvas.width, canvas.height)
+    context.drawImage(video, cropX, cropY, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height)
     const captured = canvas.toDataURL('image/jpeg', 0.92)
     setPhotos((current) => replaceIndex === undefined
       ? [...current.slice(0, 3), captured]
@@ -437,16 +451,16 @@ function App() {
               <div ref={photoFrameRef} className={`photo-frame pattern-${pattern} layout-${layoutId}`} style={{ backgroundColor: selectedPalette.color, color: selectedPalette.ink }}>
                 <div className="frame-topline">{pattern === 'doodle' ? 'NEW YEAR CLUB' : '✳ NEW YEAR CLUB ✳'}</div>
                 <div className={`frame-greeting type-${fontStyle}`} style={{ fontFamily: selectedFont.family }}>{greeting || '새해 복 많이!'}</div>
-                <div className="photo-grid" style={{ gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))`, aspectRatio: photoGridRatio }}>
-                  {Array.from({ length: 4 }, (_, index) => <div className={`photo-cell ${photos[index] ? 'has-photo' : ''}`} key={index}>{photos[index] ? <img src={photos[index]} alt={`촬영한 사진 ${index + 1}`} /> : <span>＋</span>}<small>0{index + 1}</small></div>)}
+                <div className="photo-grid" style={{ gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${layout.rows}, auto)`, aspectRatio: 'auto' }}>
+                  {Array.from({ length: 4 }, (_, index) => <div className={`photo-cell ${photos[index] ? 'has-photo' : ''}`} style={{ boxSizing: 'content-box', aspectRatio: layout.ratio }} key={index}>{photos[index] ? <img src={photos[index]} alt={`촬영한 사진 ${index + 1}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block', objectPosition: 'center' }} /> : <span>＋</span>}<small>0{index + 1}</small></div>)}
                 </div>
                 <div className="frame-bottomline"><span>BYE 2026, HI 2027!</span></div>
                 <span className="frame-corner corner-tl">✳</span><span className="frame-corner corner-br">✦</span>
               </div>
             </div>
             <div className="camera-card">
-              <div className="camera-view">
-                {cameraOn ? <video ref={videoRef} autoPlay playsInline muted aria-label="셀프 카메라 미리보기" /> : <div className="camera-placeholder"><span className="camera-icon">◎</span><b>카메라를 켜고<br />새해의 얼굴을 남겨요</b><small>촬영한 사진은 이 브라우저 안에서만 사용돼요.</small></div>}
+              <div className="camera-view" style={{ width: '100%', maxWidth: cameraPreviewMaxWidth, height: 'auto', aspectRatio: layout.ratio, marginInline: 'auto', boxSizing: 'border-box' }}>
+                {cameraOn ? <video ref={videoRef} autoPlay playsInline muted data-photo-ratio={layout.ratio} style={{ position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center' }} aria-label="셀프 카메라 미리보기" /> : <div className="camera-placeholder"><span className="camera-icon">◎</span><b>카메라를 켜고<br />새해의 얼굴을 남겨요</b><small>촬영한 사진은 이 브라우저 안에서만 사용돼요.</small></div>}
                 <div className="camera-live-label"><i /> {cameraOn ? 'CAMERA READY' : 'PHOTO BOOTH'}</div>
                 {shotCountdown !== null && <div className="shot-countdown">{shotCountdown}</div>}
                 {cameraOn && <div className="shot-counter">{photos.length} / 4 SHOTS</div>}
@@ -459,7 +473,7 @@ function App() {
               </div>
               {cameraError && <p className="camera-error" role="alert">{cameraError}</p>}
               {photos.length > 0 && photos.length < 4 && <p className="shoot-hint">3초 간격으로 네 장을 촬영해요. {4 - photos.length}장 남았어요!</p>}
-              {photos.length > 0 && <div className="retake-list" aria-label="컷별 재촬영">{photos.map((photo, index) => <button type="button" key={`${index}-${photo.slice(-8)}`} onClick={() => retakePhoto(index)} disabled={!cameraOn || shotCountdown !== null} title={`${index + 1}번 사진 다시 찍기`}><img src={photo} alt={`${index + 1}번 컷`} /><span>↻ {index + 1}번 다시 찍기</span></button>)}</div>}
+              {photos.length > 0 && <div className="retake-list" aria-label="컷별 재촬영">{photos.map((photo, index) => <button type="button" key={`${index}-${photo.slice(-8)}`} onClick={() => retakePhoto(index)} disabled={!cameraOn || shotCountdown !== null} title={`${index + 1}번 사진 다시 찍기`}><img src={photo} alt={`${index + 1}번 컷`} style={{ aspectRatio: layout.ratio, objectPosition: 'center' }} /><span>↻ {index + 1}번 다시 찍기</span></button>)}</div>}
             </div>
             <div className="preview-note"><span>✳</span> 프레임 미리보기는 선택한 순간 바로 업데이트돼요.</div>
           </div>
@@ -779,7 +793,8 @@ async function renderPhotoFrame(frame: HTMLDivElement, scale: number) {
     context.fillStyle = cellStyle.backgroundColor
     context.fillRect(x, y, cellBounds.width, cellBounds.height)
     if (imageElement?.complete && imageElement.naturalWidth > 0) {
-      drawCover(context, imageElement, x, y, cellBounds.width, cellBounds.height)
+      const imageBounds = imageElement.getBoundingClientRect()
+      drawCover(context, imageElement, imageBounds.left - bounds.left, imageBounds.top - bounds.top, imageBounds.width, imageBounds.height)
     } else {
       const placeholder = cell.querySelector<HTMLElement>(':scope > span')
       if (placeholder) drawPreviewText(context, placeholder, bounds)
